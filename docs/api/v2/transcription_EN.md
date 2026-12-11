@@ -140,6 +140,20 @@ WS /v2/asr/stream
 
 > Browser test page: start with `--web` and open `/web-ui/stream` (microphone capture / simulated streaming from an audio file).
 
+**Cohere provider**: Nano/2B reuse the native endpoint and message protocol above; no Cohere-specific route is added.
+`session.created` declares `mode="standard"`, `backend="vad-offline"`, and
+`partial_results=false`, with `languages_auto` and `word_timestamps` reflecting engine capabilities.
+After VAD detects an endpoint, local Transformers transcribe the in-memory audio without a temporary file.
+Each speech segment produces one whole-sentence `final`; no in-sentence `partial` is fabricated.
+`seg_id` increases consecutively from 0 and `start`/`end` retain the session's millisecond timeline.
+`with_words=false` omits `words`; when enabled, words use Cohere's native timestamps in seconds.
+
+An invalid or unsupported `language` hint falls back to automatic language detection. After `start`,
+the server sends a non-fatal `error` (`code="params_ignored"`, `fatal=false`, with `language` in
+`message`) and the session continues. Utterances shorter than 4 seconds are transcribed directly on the
+existing VAD endpoint event, with no cross-utterance buffering or added delay. Automatic detection can be
+less reliable for short utterances, so provide a supported ISO code or regional subtag when known.
+
 ### Authentication
 
 When an API key is configured, the connection must carry one of the following (otherwise rejected with close code `1008`):
