@@ -86,6 +86,14 @@ def test_missing_optional_transformers_explains_install_without_downloading(mock
     download.assert_not_called()
 
 
+def test_unsupported_tier_fails_before_download(mocker):
+    download = mocker.patch("app.engines.cohere_asr_engine.ensure_model_hf")
+
+    with pytest.raises(ValueError, match="不支持的 Cohere 模型档位: 4b"):
+        CohereASREngine(model_size="4b", device="cpu")
+    download.assert_not_called()
+
+
 def test_transcribe_requires_loaded_engine():
     import pytest
     with pytest.raises(RuntimeError, match="模型未加载"):
