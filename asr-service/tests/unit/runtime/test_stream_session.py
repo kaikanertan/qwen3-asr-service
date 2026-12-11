@@ -133,6 +133,20 @@ async def test_words_attached_when_enabled():
         ex.shutdown(wait=False)
 
 
+async def test_words_omitted_when_disabled():
+    word = types.SimpleNamespace(text="a", start_time=0.1, end_time=0.5)
+    item = types.SimpleNamespace(text="a", time_stamps=types.SimpleNamespace(items=[word]))
+    svad = FakeSVAD(events_by_call={0: [{"type": "complete", "start": 0, "end": 800}]})
+    s, asr, ex = _make_session(svad, enable_words=True, asr_result=[item])
+    try:
+        s.configure({"audio_fs": 16000, "with_words": False})
+        msgs = await _collect(s.feed_audio(_pcm_ms(800)))
+        assert msgs[0]["text"] == "a"
+        assert "words" not in msgs[0]
+    finally:
+        ex.shutdown(wait=False)
+
+
 async def test_punctuation_applied():
     punc = MagicMock()
     punc.restore.return_value = "hi。"
