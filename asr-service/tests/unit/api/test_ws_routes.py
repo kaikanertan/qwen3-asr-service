@@ -61,6 +61,8 @@ def test_session_created_and_full_flow():
         assert created["mode"] == "standard"
         assert created["backend"] == "vad-offline"
         assert created["capabilities"]["word_timestamps"] is True
+        assert created["capabilities"]["partial_results"] is False
+        assert created["capabilities"]["languages_auto"] is True
         assert created["protocol"] == "qwen3-asr-stream"
         # limits 下发：客户端不限速模式据此自适应控速
         assert created["limits"]["max_frame_bytes"] > 0
@@ -77,6 +79,35 @@ def test_session_created_and_full_flow():
         closed = ws.receive_json()
         assert closed["type"] == "session.closed"
 
+    assert backend.released is True
+
+
+def test_language_warning_is_nonfatal_and_session_continues():
+    class WarningSession(FakeSession):
+        def configure(self, msg):
+            super().configure(msg)
+            return ["language"]
+
+    class WarningBackend(FakeBackend):
+        def create_session(self, sid):
+            return WarningSession()
+
+    backend = WarningBackend()
+    client = _make_client(backend)
+    with client.websocket_connect("/v2/asr/stream") as ws:
+        assert ws.receive_json()["type"] == "session.created"
+        ws.send_json({"type": "start", "audio_fs": 16000, "language": "ru"})
+        warning = ws.receive_json()
+        assert warning["type"] == "error"
+        assert warning["code"] == "params_ignored"
+        assert warning["fatal"] is False
+        assert "language" in warning["message"]
+
+        ws.send_bytes(b"\x00\x00\x00\x00")
+        assert ws.receive_json()["type"] == "final"
+        ws.send_json({"type": "stop"})
+        assert ws.receive_json()["type"] == "final"
+        assert ws.receive_json()["type"] == "session.closed"
     assert backend.released is True
 
 
