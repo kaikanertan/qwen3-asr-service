@@ -18,6 +18,8 @@ if _ASR_ROOT not in sys.path:
 import app.config as cfg
 
 cfg.API_KEY = os.environ.get("E2E_API_KEY", "")
+cfg.ASR_PROVIDER = os.environ.get("E2E_ASR_PROVIDER", "qwen")
+cfg.ASR_MODEL_SIZE = os.environ.get("E2E_MODEL_SIZE", "0.6b")
 cfg.COMPAT_FETCH_ALLOW_PRIVATE = True          # 允许下载 compat_e2e 起的回环 URL
 cfg.COMPAT_EXTERNAL_BASE_URL = None
 cfg.OPENAI_SYNC_TIMEOUT = 30
@@ -88,8 +90,11 @@ class FakeBackend:
 
 
 def build_app() -> FastAPI:
-    init_compat(task_manager=MockTaskManager(),
-                service_info={"model_size": "0.6b"}, backend=FakeBackend())
+    init_compat(
+        task_manager=MockTaskManager(),
+        service_info={"asr_provider": cfg.ASR_PROVIDER,
+                      "model_size": cfg.ASR_MODEL_SIZE},
+        backend=FakeBackend())
     app = FastAPI()
     register_compat_exception_handlers(app)
     app.include_router(build_openai_router())

@@ -31,7 +31,7 @@ Synchronous transcription: upload audio, **the response returns the result** (in
 |------|------|------|------|
 | `file` | yes | ✅ | Audio file; same extension allowlist as v2 |
 | `model` | yes | lenient | Any value; the actually-loaded model is used (see `GET /models`) |
-| `language` | no | ✅ | ISO-639-1, e.g. `zh`/`en` |
+| `language` | no | ✅ | Language hint; Qwen accepts ISO codes/canonical names, while Cohere accepts its supported ISO codes and regional subtags |
 | `response_format` | no | ✅ | `json` (default)/`text`/`srt`/`verbose_json`/`vtt` |
 | `timestamp_granularities[]` | no | ✅ | `word`/`segment` (needs `verbose_json`); include `word` for word-level timestamps |
 | `stream` | no | ✅ | `true` switches to SSE (see [Streaming](#streaming)) |
@@ -45,6 +45,8 @@ Synchronous transcription: upload audio, **the response returns the result** (in
 - `verbose_json`: includes `segments[]` (`start`/`end`/`text` are real) and optional `words[]`
   > ⚠️ `tokens`/`avg_logprob`/`compression_ratio`/`no_speech_prob`/`seek` are **placeholders** (no corresponding data); do not treat them as real confidence.
 - `srt`/`vtt`: standard subtitle text (`text/plain`)
+
+Cohere supports `ar`/`de`/`el`/`en`/`es`/`fr`/`it`/`ja`/`ko`/`nl`/`pl`/`pt`/`vi`/`zh`; regional forms such as `en-US` and `zh_CN` normalize to their primary code. Unsupported or unrecognized hints fall back to automatic language detection and are recorded only in service logs, without additional protocol warning fields. `verbose_json.language` is the effective language hint; it is `null` during automatic detection rather than echoing invalid input or inventing a detected-language label.
 
 **Example**:
 ```python
@@ -95,7 +97,7 @@ GET /models
 ```json
 {"object":"list","data":[{"id":"qwen3-asr-0.6b","object":"model","created":0,"owned_by":"qwen3-asr"}]}
 ```
-`id` reflects the actually-loaded model size; the request-side `model` accepts any value leniently.
+`id` reflects the actually-loaded provider and model tier: Qwen keeps `qwen3-asr-<model_size>`; Cohere Nano is `CohereLabs/cohere-transcribe-2.0-nano`, and 2B is `CohereLabs/cohere-transcribe-2.0`. The request-side `model` accepts any value leniently but never switches models.
 
 ## Realtime
 
@@ -111,7 +113,7 @@ OpenAI Realtime transcription session (standard mode needs `--enable-stream`; un
 4. Client → `input_audio_buffer.commit` (or close) flushes the trailing sentence
 5. Server → per sentence `conversation.item.input_audio_transcription.completed`: `{"item_id":"item_0","transcript":"full sentence"}`
 
-> **Capabilities & limits**: depends on the serving mode — **standard** (VAD-offline, `partial_results=false`) emits only whole-sentence `…completed`, never per-token `…delta`; **vLLM** (`--serve-mode vllm`, native streaming, `partial_results=true`) streams `…delta` within a sentence, then a final `…completed`. The vLLM `…delta` is **best-effort**: partials are the running cumulative text of the current sentence and may be revised, so only a pure append yields a delta suffix, revision frames are skipped, and the authoritative full text is still the `…completed` event.
+> **Capabilities & limits**: depends on the serving mode — **standard** (VAD-offline, `partial_results=false`) emits only whole-sentence `…completed`, never per-token `…delta`; **vLLM** (`--serve-mode vllm`, native streaming, `partial_results=true`) streams `…delta` within a sentence, then a final `…completed`. Cohere supports only standard mode and is therefore always final-only. The vLLM `…delta` is **best-effort**: partials are the running cumulative text of the current sentence and may be revised, so only a pure append yields a delta suffix, revision frames are skipped, and the authoritative full text is still the `…completed` event.
 
 ---
 

@@ -31,11 +31,13 @@
 | 参数 | 支持 | 映射 |
 |------|------|------|
 | `input.file_urls[]` | ✅ | 服务端下载（SSRF 防护）；每 URL 一个子任务；单请求 ≤16 个 |
-| `parameters.language_hints[0]` | ✅ | → 识别语言 |
+| `parameters.language_hints[0]` | ✅ | → 语言提示；按实际 Qwen/Cohere 提供方归一 |
 | `parameters.diarization_enabled` | ✅ | → 说话人分离 |
 | `parameters.speaker_count` | ❌ 忽略 | 说话人数上限为服务级配置（`--speaker-max`），不支持按请求覆盖 |
 | `parameters.channel_id` | ❌ | 单声道，固定 0 |
 | `disfluency_removal_enabled` / `special_word_filter` / `timestamp_alignment_enabled` | ❌ 忽略 | 无对应能力 |
+
+Cohere 的语言提示使用其支持的 14 个 ISO 码，地区子标签归一为主语言码；不支持或无法识别的提示降级为自动语言检测，仅写服务日志。提交、轮询和二跳结果不新增语言或警告字段，也不回传伪造的检测语言。
 
 > ⚠️ `file_urls` 必须本服务**可访问**；默认禁止私网/回环地址（SSRF 防护），可用 `--compat-fetch-allow-private` 放开（仅内网可信环境）。
 
@@ -95,7 +97,7 @@ Paraformer realtime（standard 模式需 `--enable-stream`；vLLM 模式 `--serv
 5. 客户端 → `finish-task` → 服务端 → `task-finished`
 6. 同一连接可再发 `run-task` 起新任务（连接复用）
 
-> **能力与限制**：取决于运行模式——**standard**（VAD-offline）只产整句 `result-generated`（`sentence_end:true`），不产中间结果（`sentence_end:false`）；**vLLM**（`--serve-mode vllm`，原生流式）在句内逐步下发中间 `result-generated`（`sentence_end:false`，累计文本，`begin_time`/`end_time`=null、不带 `words`），句末再发 `sentence_end:true` 整句。DashScope 中间结果语义本就累计，与 vLLM partial 天然契合、干净直发（非 best-effort）。
+> **能力与限制**：取决于运行模式——**standard**（VAD-offline）只产整句 `result-generated`（`sentence_end:true`），不产中间结果（`sentence_end:false`）；**vLLM**（`--serve-mode vllm`，原生流式）在句内逐步下发中间 `result-generated`（`sentence_end:false`，累计文本，`begin_time`/`end_time`=null、不带 `words`），句末再发 `sentence_end:true` 整句。Cohere 仅支持 standard，因此始终为 final-only。DashScope 中间结果语义本就累计，与 vLLM partial 天然契合、干净直发（非 best-effort）。
 
 ---
 

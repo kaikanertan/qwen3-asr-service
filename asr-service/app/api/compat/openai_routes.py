@@ -103,10 +103,15 @@ async def create_transcription(
         logger.info(f"[compat/openai] 忽略不支持参数: {', '.join(ignored)}")
 
     want_word_ts = "word" in (timestamp_granularities or [])
+    provider = getattr(cfg, "ASR_PROVIDER", "qwen")
+    engine_language = to_engine_language(language, provider=provider)
+    if provider == "cohere" and language and engine_language is None:
+        logger.warning(
+            "[compat/openai] Cohere 不支持语言提示 %r，使用自动语言检测", language)
     path = await _save_upload(file)
     try:
         task_id = _task_manager.submit(
-            file_path=path, language=to_engine_language(language), wav_name=file.filename,
+            file_path=path, language=engine_language, wav_name=file.filename,
             options={"with_words": want_word_ts})
     except queue.Full:
         os.remove(path)
@@ -133,7 +138,9 @@ async def create_transcription(
 
     rendered = result_to_openai(
         result, response_format=response_format,
-        want_word_ts=want_word_ts, language=language)
+        want_word_ts=want_word_ts,
+        language=engine_language if provider == "cohere" else language,
+        language_is_effective=provider == "cohere")
     if isinstance(rendered, str):
         return PlainTextResponse(rendered)
     return rendered
@@ -162,7 +169,10 @@ async def list_models():
 
 
 def _model_id() -> str:
-    size = (_service_info or {}).get("model_size") or "unknown"
+    info = _service_info or {}
+    size = info.get("model_size") or "unknown"
+    if info.get("asr_provider", "qwen") == "cohere":
+        return cfg.COHERE_MODEL_REPO_MAP.get(size, size)
     return f"qwen3-asr-{size}"
 
 

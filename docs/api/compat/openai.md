@@ -31,7 +31,7 @@ POST /audio/transcriptions
 |------|------|------|------|
 | `file` | 是 | ✅ | 音频文件，扩展名白名单同 v2 |
 | `model` | 是 | 宽容 | 任意值；以服务实际加载模型为准（见 `GET /models`）|
-| `language` | 否 | ✅ | ISO-639-1，如 `zh`/`en` |
+| `language` | 否 | ✅ | 语言提示；Qwen 接受 ISO 码/规范语言名，Cohere 接受其支持的 ISO 码及地区子标签 |
 | `response_format` | 否 | ✅ | `json`(默认)/`text`/`srt`/`verbose_json`/`vtt` |
 | `timestamp_granularities[]` | 否 | ✅ | `word`/`segment`（需 `verbose_json`）；含 `word` 才返回词级时间戳 |
 | `stream` | 否 | ✅ | `true` 走 SSE（见 [流式转写](#流式转写)）|
@@ -45,6 +45,8 @@ POST /audio/transcriptions
 - `verbose_json`：含 `segments[]`（`start`/`end`/`text` 为真值）与可选 `words[]`
   > ⚠️ `tokens`/`avg_logprob`/`compression_ratio`/`no_speech_prob`/`seek` 为**占位值**（本服务无对应数据），勿当真实置信度使用。
 - `srt`/`vtt`：标准字幕文本（`text/plain`）
+
+Cohere 支持 `ar`/`de`/`el`/`en`/`es`/`fr`/`it`/`ja`/`ko`/`nl`/`pl`/`pt`/`vi`/`zh`，`en-US`、`zh_CN` 等地区形式归一为主语言码。不支持或无法识别的提示降级为自动语言检测，仅写服务日志，不增加协议警告字段。`verbose_json.language` 返回实际采用的语言提示；自动检测时为 `null`，不回传无效输入或伪造检测标签。
 
 **示例**：
 ```python
@@ -95,7 +97,7 @@ GET /models
 ```json
 {"object":"list","data":[{"id":"qwen3-asr-0.6b","object":"model","created":0,"owned_by":"qwen3-asr"}]}
 ```
-`id` 反映服务实际加载的模型大小；请求侧 `model` 宽容接受任意值。
+`id` 反映服务实际加载的提供方与模型档位：Qwen 保持 `qwen3-asr-<model_size>`；Cohere Nano 为 `CohereLabs/cohere-transcribe-2.0-nano`，2B 为 `CohereLabs/cohere-transcribe-2.0`。请求侧 `model` 宽容接受任意值，但不会切换模型。
 
 ## 实时转写
 
@@ -111,7 +113,7 @@ OpenAI Realtime transcription 会话（standard 模式需 `--enable-stream`；vL
 4. 客户端 → `input_audio_buffer.commit`（或关闭连接）触发末句冲刷
 5. 服务端 → 每句 `conversation.item.input_audio_transcription.completed`：`{"item_id":"item_0","transcript":"识别整句"}`
 
-> **能力与限制**：取决于运行模式——**standard**（VAD-offline，`partial_results=false`）只产整句 `…completed`，不产逐字 `…delta`；**vLLM**（`--serve-mode vllm`，原生流式，`partial_results=true`）在句内逐步下发 `…delta`，句末再发 `…completed` 整句。vLLM 的 `…delta` 为 **best-effort**：partial 是当前句累计文本且可能修订，仅纯追加时取新增后缀作 delta、修订帧跳过，权威全文仍以 `…completed` 为准。
+> **能力与限制**：取决于运行模式——**standard**（VAD-offline，`partial_results=false`）只产整句 `…completed`，不产逐字 `…delta`；**vLLM**（`--serve-mode vllm`，原生流式，`partial_results=true`）在句内逐步下发 `…delta`，句末再发 `…completed` 整句。Cohere 仅支持 standard，因此始终为 final-only。vLLM 的 `…delta` 为 **best-effort**：partial 是当前句累计文本且可能修订，仅纯追加时取新增后缀作 delta、修订帧跳过，权威全文仍以 `…completed` 为准。
 
 ---
 

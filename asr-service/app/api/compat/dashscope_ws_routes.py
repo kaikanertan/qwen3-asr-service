@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, WebSocket
 
+import app.config as cfg
 from app.api.compat.mappers import (
     final_to_dashscope_result,
     partial_to_dashscope_result,
@@ -29,7 +30,13 @@ def _map_run_task(obj: dict) -> dict:
     if params.get("sample_rate") is not None:
         cfg_msg["audio_fs"] = params["sample_rate"]
     hints = params.get("language_hints")
-    engine_lang = to_engine_language(hints[0] if hints else None)
+    raw_language = hints[0] if hints else None
+    provider = getattr(cfg, "ASR_PROVIDER", "qwen")
+    engine_lang = to_engine_language(raw_language, provider=provider)
+    if provider == "cohere" and raw_language and engine_lang is None:
+        logger.warning(
+            "[compat-ws/dashscope] Cohere 不支持语言提示 %r，使用自动语言检测",
+            raw_language)
     if engine_lang is not None:
         cfg_msg["language"] = engine_lang
     return cfg_msg
