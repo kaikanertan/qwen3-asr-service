@@ -56,10 +56,17 @@ ARG_SPECS = (
         help_en="Compute device (default: auto)",
     ),
     ArgSpec(
+        key="asr_provider", flags=("--asr-provider",), default="qwen",
+        choices=("qwen", "cohere"), group="模型",
+        help="ASR 提供方：qwen=现有 Qwen3-ASR；cohere=本地 Cohere Transcribe 2 (default: qwen)",
+        help_en="ASR provider: qwen=existing Qwen3-ASR; cohere=local Cohere Transcribe 2 "
+                "(default: qwen)",
+    ),
+    ArgSpec(
         key="model_size", flags=("--model-size",), default=None,
-        choices=("0.6b", "1.7b"), group="模型",
-        help="ASR 模型大小 (default: 根据显存自动选择)",
-        help_en="ASR model size (default: auto-selected by VRAM)",
+        choices=("0.6b", "1.7b", "2b", "nano"), group="模型",
+        help="ASR 模型档位：Qwen=0.6b|1.7b；Cohere=2b|nano (default: 按提供方自动选择)",
+        help_en="ASR model tier: Qwen=0.6b|1.7b; Cohere=2b|nano (default: provider-specific)",
     ),
     ArgSpec(
         key="enable_align", flags=("--enable-align",), default=True, type=bool,
@@ -79,9 +86,10 @@ ARG_SPECS = (
     ),
     ArgSpec(
         key="model_source", flags=("--model-source",), default="modelscope",
-        choices=("modelscope", "huggingface"), group="模型",
-        help="模型下载源 (default: modelscope)",
-        help_en="Model download source (default: modelscope)",
+        choices=("modelscope", "huggingface", "manual"), group="模型",
+        help="模型下载源；manual=仅使用预先放置的本地权重 (default: modelscope)",
+        help_en="Model download source; manual=use pre-positioned local weights only "
+                "(default: modelscope)",
     ),
     ArgSpec(
         key="host", flags=("--host",), default=None, group="服务",

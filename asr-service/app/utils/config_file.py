@@ -312,4 +312,17 @@ def merge_runtime_config(cli_ns: argparse.Namespace) -> argparse.Namespace:
 
     # ④ CLI 显式参数（最高，含"显式传默认值"）
     merged.update(cli)
+
+    provider = merged["asr_provider"]
+    model_size = merged["model_size"]
+    if provider == "cohere" and merged["serve_mode"] == "vllm":
+        raise SystemExit(
+            "Cohere 仅支持 standard 模式（本地 Transformers），不支持 serve_mode=vllm")
+    allowed_sizes = {"qwen": ("0.6b", "1.7b"), "cohere": ("2b", "nano")}
+    if model_size is not None and model_size not in allowed_sizes[provider]:
+        raise SystemExit(
+            f"ASR 提供方与模型档位不匹配: asr_provider={provider}, "
+            f"model_size={model_size}；可选 {' | '.join(allowed_sizes[provider])}")
+    if provider == "cohere" and model_size is None:
+        merged["model_size"] = "nano"
     return argparse.Namespace(**merged)
