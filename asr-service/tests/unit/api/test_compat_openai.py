@@ -3,6 +3,7 @@
 不加载模型；UPLOADS_DIR 重定向到 tmp。覆盖五种 response_format、占位字段、
 timestamp_granularities[] alias、超时/失败/队列满/501/models、OpenAI 风格错误信封与鉴权。
 """
+import logging
 import queue
 
 import pytest
@@ -51,8 +52,9 @@ def openai_client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(openai_routes, "UPLOADS_DIR", str(tmp_path / "uploads"))
 
-    def _make(task_manager=None, service_info=None, api_key=""):
+    def _make(task_manager=None, service_info=None, api_key="", provider="qwen"):
         monkeypatch.setattr(cfg, "API_KEY", api_key)
+        monkeypatch.setattr(cfg, "ASR_PROVIDER", provider)
         app = FastAPI()
         openai_routes.init_openai_routes(
             task_manager=task_manager,
@@ -127,6 +129,54 @@ def test_word_granularity_sets_with_words_option(openai_client):
         data={"model": "whisper-1", "timestamp_granularities[]": "word"},
     )
     assert tm.submitted["options"] == {"with_words": True}
+
+
+@pytest.mark.parametrize("hint,effective", [
+    ("en", "en"),
+    ("en-US", "en"),
+    ("zh_CN", "zh"),
+])
+def test_cohere_language_normalization(openai_client, hint, effective):
+    tm = FakeTM()
+    client = openai_client(task_manager=tm, provider="cohere")
+    response = _post(client, data={"language": hint})
+    assert response.status_code == 200
+    assert tm.submitted["language"] == effective
+
+
+def test_cohere_unsupported_language_is_log_only_and_response_is_null(
+        openai_client, caplog):
+    tm = FakeTM()
+    client = openai_client(task_manager=tm, provider="cohere")
+    caplog.set_level(logging.WARNING, logger="app.api.compat.openai_routes")
+
+    response = _post(client, data={"language": "ru"}, fmt="verbose_json")
+
+    assert response.status_code == 200
+    assert response.json()["language"] is None
+    assert tm.submitted["language"] is None
+    assert tm.submitted["options"] == {"with_words": False}
+    messages = [r.getMessage() for r in caplog.records
+                if r.name == "app.api.compat.openai_routes"]
+    assert len(messages) == 1
+    assert "ru" in messages[0] and "自动语言检测" in messages[0]
+
+
+def test_cohere_verbose_json_uses_effective_regional_language(openai_client):
+    tm = FakeTM()
+    client = openai_client(task_manager=tm, provider="cohere")
+    response = _post(client, data={"language": "en-US"}, fmt="verbose_json")
+    assert response.status_code == 200
+    assert response.json()["language"] == "en"
+
+
+def test_qwen_language_request_and_response_are_unchanged(openai_client):
+    tm = FakeTM()
+    client = openai_client(task_manager=tm)
+    response = _post(client, data={"language": "en-US"}, fmt="verbose_json")
+    assert response.status_code == 200
+    assert tm.submitted["language"] == "English"
+    assert response.json()["language"] == "en-US"
 
 
 def test_srt_format(openai_client):
@@ -205,6 +255,19 @@ def test_list_models(openai_client):
     body = r.json()
     assert body["object"] == "list"
     assert body["data"][0]["id"] == "qwen3-asr-1.7b"
+
+
+@pytest.mark.parametrize("size,model_id", [
+    ("nano", "CohereLabs/cohere-transcribe-2.0-nano"),
+    ("2b", "CohereLabs/cohere-transcribe-2.0"),
+])
+def test_list_models_uses_actual_cohere_model(openai_client, size, model_id):
+    client = openai_client(
+        task_manager=FakeTM(),
+        service_info={"asr_provider": "cohere", "model_size": size})
+    response = client.get("/compat/openai/v1/models")
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["data"]] == [model_id]
 
 
 # ─── 鉴权（OpenAI 风格 401） ───

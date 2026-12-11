@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, WebSocket
 
+import app.config as cfg
 from app.api.compat.mappers import (
     final_to_openai_completed,
     partial_to_openai_delta,
@@ -36,7 +37,11 @@ def _map_session_update(obj: dict) -> dict:
     cfg_msg = {}
     # OpenAI Realtime pcm16 惯例 24kHz；客户端未声明 rate 时按此默认（本服务内部重采样到 16k）
     cfg_msg["audio_fs"] = rate if rate is not None else 24000
-    engine_lang = to_engine_language(lang)
+    provider = getattr(cfg, "ASR_PROVIDER", "qwen")
+    engine_lang = to_engine_language(lang, provider=provider)
+    if provider == "cohere" and lang and engine_lang is None:
+        logger.warning(
+            "[compat-ws/openai] Cohere 不支持语言提示 %r，使用自动语言检测", lang)
     if engine_lang is not None:
         cfg_msg["language"] = engine_lang
     return cfg_msg

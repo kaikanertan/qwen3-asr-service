@@ -164,8 +164,12 @@ async def create_transcription(body: DashScopeSubmitRequest, request: Request,
             400, f"file_urls 数量超过上限 {MAX_FILE_URLS}", code="InvalidParameter")
 
     params = body.parameters
-    language = to_engine_language(
-        params.language_hints[0] if params and params.language_hints else None)
+    raw_language = params.language_hints[0] if params and params.language_hints else None
+    provider = getattr(cfg, "ASR_PROVIDER", "qwen")
+    language = to_engine_language(raw_language, provider=provider)
+    if provider == "cohere" and raw_language and language is None:
+        logger.warning(
+            "[compat/dashscope] Cohere 不支持语言提示 %r，使用自动语言检测", raw_language)
     options = {}
     if params:
         if params.diarization_enabled is not None:
