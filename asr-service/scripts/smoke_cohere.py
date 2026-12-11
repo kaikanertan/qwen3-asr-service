@@ -1,8 +1,9 @@
-"""Real Cohere Nano load/transcribe/timestamp/unload smoke (no mock).
+"""Real Cohere tier load/transcribe/timestamp/unload smoke (no mock).
 
 Run from asr-service/ with PYTHONPATH=. after installing requirements-cohere.txt.
 The model and output paths are caller-provided so downloaded artifacts can stay
-outside the repository.
+outside the repository. Both single and two-item batched verbatim transcription
+are exercised with native word timestamps.
 """
 import argparse
 import importlib.metadata
@@ -14,6 +15,7 @@ import soundfile as sf
 import torch
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--model-size", choices=("nano", "2b"), default="nano")
 parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
 parser.add_argument("--model-dir", required=True)
 parser.add_argument("--audio", required=True)
@@ -24,11 +26,27 @@ import app.engines.cohere_asr_engine as engine_module
 from app.engines.cohere_asr_engine import CohereASREngine
 from app.utils.result_parser import extract_text, extract_words
 
+
+def _validated_text_and_words(results, duration):
+    text = extract_text(results)
+    words = extract_words(results, 0.0) or []
+    assert text.strip(), "empty transcript"
+    assert words, "no native word timestamps"
+    assert all(word["start"] >= 0 for word in words), words
+    assert all(word["end"] >= word["start"] for word in words), words
+    assert all(
+        words[index]["start"] >= words[index - 1]["start"]
+        for index in range(1, len(words))
+    ), words
+    assert max(word["end"] for word in words) <= duration + 0.2, (duration, words[-1])
+    return text, words
+
+
 engine_module.COHERE_MODEL_LOCAL_MAP = dict(
-    engine_module.COHERE_MODEL_LOCAL_MAP, nano=args.model_dir)
+    engine_module.COHERE_MODEL_LOCAL_MAP, **{args.model_size: args.model_dir})
 device = "cuda:0" if args.device == "cuda" else "cpu"
 engine = CohereASREngine(
-    model_size="nano", device=device, enable_align=True, asr_batch_size=2)
+    model_size=args.model_size, device=device, enable_align=True, asr_batch_size=2)
 duration = sf.info(args.audio).duration
 rss_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 if device.startswith("cuda"):
@@ -50,17 +68,18 @@ results = engine.transcribe(args.audio, language="en-US")
 if device.startswith("cuda"):
     torch.cuda.synchronize()
 inference_seconds = time.perf_counter() - inference_started
-text = extract_text(results)
-words = extract_words(results, 0.0) or []
-assert text.strip(), "empty transcript"
-assert words, "no native word timestamps"
-assert all(word["start"] >= 0 for word in words), words
-assert all(word["end"] >= word["start"] for word in words), words
-assert all(
-    words[index]["start"] >= words[index - 1]["start"]
-    for index in range(1, len(words))
-), words
-assert max(word["end"] for word in words) <= duration + 0.2, (duration, words[-1])
+text, words = _validated_text_and_words(results, duration)
+
+batch_started = time.perf_counter()
+batch_results = engine.batch_transcribe([args.audio, args.audio], language="en-US")
+if device.startswith("cuda"):
+    torch.cuda.synchronize()
+batch_seconds = time.perf_counter() - batch_started
+assert len(batch_results) == 2, batch_results
+batch = [_validated_text_and_words([item], duration) for item in batch_results]
+batch_texts = [item[0] for item in batch]
+batch_word_counts = [len(item[1]) for item in batch]
+batch_last_words = [item[1][-1] for item in batch]
 if device.startswith("cuda"):
     peak_allocated = torch.cuda.max_memory_allocated()
     peak_reserved = torch.cuda.max_memory_reserved()
@@ -76,7 +95,9 @@ else:
     allocated_after_unload = 0
 
 report = {
-    "model_id": engine_module.COHERE_MODEL_REPO_MAP["nano"],
+    "asr_provider": "cohere",
+    "model_size": args.model_size,
+    "model_id": engine_module.COHERE_MODEL_REPO_MAP[args.model_size],
     "model_dir": args.model_dir,
     "transformers_version": __import__("transformers").__version__,
     "transformers_direct_url": importlib.metadata.distribution(
@@ -89,10 +110,14 @@ report = {
     "audio_duration_seconds": duration,
     "load_seconds": load_seconds,
     "inference_seconds": inference_seconds,
+    "batch_seconds": batch_seconds,
     "text": text,
     "word_count": len(words),
     "first_words": words[:8],
     "last_word": words[-1],
+    "batch_texts": batch_texts,
+    "batch_word_counts": batch_word_counts,
+    "batch_last_words": batch_last_words,
     "rss_mib_before": rss_before / 1024,
     "rss_mib_after_load": load_rss / 1024,
     "rss_mib_peak": rss_peak / 1024,

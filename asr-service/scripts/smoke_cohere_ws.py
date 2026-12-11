@@ -1,4 +1,4 @@
-"""Real Cohere Nano native WebSocket smoke with real speech (no model mocks).
+"""Real Cohere tier native WebSocket smoke with real speech (no model mocks).
 
 Run from asr-service/ with PYTHONPATH=. in the Cohere environment. Model and
 report paths are caller-provided so all generated artifacts stay outside the repo.
@@ -15,6 +15,7 @@ import torch
 from fastapi.testclient import TestClient
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--model-size", choices=("nano", "2b"), default="nano")
 parser.add_argument("--device", choices=("cpu", "cuda"), required=True)
 parser.add_argument("--model-dir", required=True)
 parser.add_argument("--vad-dir", required=True)
@@ -146,7 +147,7 @@ def _short_session(client, audio):
 
 
 cohere_module.COHERE_MODEL_LOCAL_MAP = dict(
-    cohere_module.COHERE_MODEL_LOCAL_MAP, nano=args.model_dir)
+    cohere_module.COHERE_MODEL_LOCAL_MAP, **{args.model_size: args.model_dir})
 vad_module.MODEL_LOCAL_MAP = dict(vad_module.MODEL_LOCAL_MAP, vad=args.vad_dir)
 audio, sample_rate = sf.read(args.audio, dtype="float32")
 if audio.ndim > 1:
@@ -156,7 +157,7 @@ assert audio.size > 16000 * 5, "real speech fixture is unexpectedly short"
 pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
 
 cli_args = main.parse_args([
-    "--no-config", "--asr-provider", "cohere", "--model-size", "nano",
+    "--no-config", "--asr-provider", "cohere", "--model-size", args.model_size,
     "--device", args.device, "--enable-align", "--no-punc", "--enable-stream",
 ])
 started = time.perf_counter()
@@ -166,14 +167,16 @@ with TestClient(app) as client:
     health_response.raise_for_status()
     health = health_response.json()
     assert health["asr_provider"] == "cohere", health
-    assert health["model_size"] == "nano", health
+    assert health["model_size"] == args.model_size, health
     assert health["align_enabled"] is True, health
     full = _full_session(client, pcm)
     short = _short_session(client, audio)
 
 report = {
     "transport": "FastAPI TestClient ASGI WebSocket (native /v2/asr/stream route)",
-    "model_id": cohere_module.COHERE_MODEL_REPO_MAP["nano"],
+    "asr_provider": "cohere",
+    "model_size": args.model_size,
+    "model_id": cohere_module.COHERE_MODEL_REPO_MAP[args.model_size],
     "model_dir": args.model_dir,
     "vad_dir": args.vad_dir,
     "transformers_version": __import__("transformers").__version__,
