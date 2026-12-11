@@ -1,12 +1,14 @@
 from unittest.mock import MagicMock
 
+import pytest
 import torch
 
 from app.config import COHERE_MODEL_LOCAL_MAP, COHERE_MODEL_REPO_MAP
 from app.engines.cohere_asr_engine import CohereASREngine
 
 
-def test_load_nano_uses_official_hf_weights_and_float32_on_cpu(mocker):
+@pytest.mark.parametrize("model_size", ["nano", "2b"])
+def test_load_uses_official_hf_weights_and_float32_on_cpu(mocker, model_size):
     download = mocker.patch("app.engines.cohere_asr_engine.ensure_model_hf")
     processor = MagicMock()
     model = MagicMock()
@@ -19,11 +21,11 @@ def test_load_nano_uses_official_hf_weights_and_float32_on_cpu(mocker):
         return_value=(processor_cls, model_cls),
     )
 
-    engine = CohereASREngine(model_size="nano", device="cpu")
+    engine = CohereASREngine(model_size=model_size, device="cpu")
     engine.load()
 
-    local_dir = COHERE_MODEL_LOCAL_MAP["nano"]
-    download.assert_called_once_with(COHERE_MODEL_REPO_MAP["nano"], local_dir)
+    local_dir = COHERE_MODEL_LOCAL_MAP[model_size]
+    download.assert_called_once_with(COHERE_MODEL_REPO_MAP[model_size], local_dir)
     processor_cls.from_pretrained.assert_called_once_with(local_dir)
     model_cls.from_pretrained.assert_called_once_with(local_dir, dtype=torch.float32)
     model.to.assert_called_once_with("cpu")
@@ -44,6 +46,34 @@ def test_load_cuda_uses_float16_for_turing_class_gpus(mocker):
     CohereASREngine(model_size="nano", device="cuda:0").load()
 
     assert model_cls.from_pretrained.call_args.kwargs["dtype"] == torch.float16
+
+
+def test_load_2b_device_failure_reports_selected_model_without_fallback(mocker):
+    download = mocker.patch("app.engines.cohere_asr_engine.ensure_model_hf")
+    processor_cls = MagicMock()
+    model_cls = MagicMock()
+    model = MagicMock()
+    model.to.side_effect = RuntimeError("CUDA unavailable")
+    model_cls.from_pretrained.return_value = model
+    mocker.patch(
+        "app.engines.cohere_asr_engine._load_transformers",
+        return_value=(processor_cls, model_cls),
+    )
+    engine = CohereASREngine(model_size="2b", device="cuda:0")
+
+    with pytest.raises(RuntimeError) as exc_info:
+        engine.load()
+
+    message = str(exc_info.value)
+    assert "provider=cohere" in message
+    assert "model_size=2b" in message
+    assert "model_id=CohereLabs/cohere-transcribe-2.0" in message
+    assert "device=cuda:0" in message
+    assert "dtype=torch.float16" in message
+    assert "CUDA unavailable" in message
+    assert engine.is_loaded is False
+    download.assert_called_once_with(
+        COHERE_MODEL_REPO_MAP["2b"], COHERE_MODEL_LOCAL_MAP["2b"])
 
 
 def test_missing_optional_transformers_explains_install_without_downloading(mocker):

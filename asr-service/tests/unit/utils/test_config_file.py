@@ -173,6 +173,13 @@ def test_merge_cohere_defaults_to_nano(service_root):
     assert merged.model_size == "nano"
 
 
+def test_merge_cohere_preserves_explicit_2b(service_root):
+    _write(service_root, "asr_provider: cohere\nmodel_size: 2b\n")
+    merged = cf.merge_runtime_config(_ns())
+    assert merged.asr_provider == "cohere"
+    assert merged.model_size == "2b"
+
+
 @pytest.mark.parametrize("provider,model_size", [
     ("qwen", "2b"),
     ("qwen", "nano"),

@@ -198,6 +198,73 @@ def test_cohere_cpu_defaults_to_nano_with_native_word_timestamps(
     assert capabilities["model_size"] == "nano"
 
 
+def test_cohere_cuda_explicit_2b_reports_model_and_final_only_stream(
+        isolated_create_app, monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "check_ffmpeg", lambda: None)
+    monkeypatch.setattr(
+        main, "detect_device",
+        lambda: {"type": "cuda", "vram_gb": 11.0, "name": "Fake Turing GPU"})
+    monkeypatch.setattr(
+        main, "resolve_device", lambda req, device_info=None: "cuda")
+
+    class FakeVAD:
+        BACKEND = "pytorch"
+        def __init__(self):
+            self._model = MagicMock()
+            self._infer_lock = threading.Lock()
+        def load(self): pass
+
+    class FakeCohere:
+        instances = []
+        def __init__(self, *args, **kwargs):
+            self.init_kwargs = kwargs
+            self._model = MagicMock()
+            type(self).instances.append(self)
+        def load(self): pass
+        @property
+        def align_enabled(self): return True
+
+    class FakeTM:
+        def __init__(self, *args, **kwargs): pass
+        def set_processor(self, fn): pass
+        def start(self): pass
+        def shutdown(self): pass
+
+    qwen = MagicMock()
+    monkeypatch.setattr(main, "QwenASREngine", qwen)
+    monkeypatch.setattr(main, "VADEngine", FakeVAD)
+    monkeypatch.setattr(main, "TaskManager", FakeTM)
+    monkeypatch.setattr(
+        "app.engines.cohere_asr_engine.CohereASREngine", FakeCohere)
+
+    app = main.create_app(_args(
+        asr_provider="cohere", model_size="2b", device="cuda",
+        enable_stream=True))
+    client = TestClient(app)
+
+    assert len(FakeCohere.instances) == 1
+    assert FakeCohere.instances[0].init_kwargs == {
+        "model_size": "2b", "device": "cuda:0", "enable_align": True,
+        "asr_batch_size": 4,
+    }
+    qwen.assert_not_called()
+    health = client.get("/v2/health").json()
+    assert health["asr_provider"] == "cohere"
+    assert health["model_size"] == "2b"
+    assert health["asr_backend"] == "cohere_asr"
+    stream = health["capabilities"]["stream"]
+    assert stream["backend"] == "vad-offline"
+    assert stream["partial_results"] is False
+    assert stream["word_timestamps"] is True
+    with client.websocket_connect("/v2/asr/stream") as ws:
+        created = ws.receive_json()
+        assert created["backend"] == "vad-offline"
+        assert created["capabilities"]["partial_results"] is False
+        assert created["capabilities"]["word_timestamps"] is True
+
+
 def test_cohere_vllm_fails_before_device_or_model_setup(
         isolated_create_app, monkeypatch):
     import app.main as main

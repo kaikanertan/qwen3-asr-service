@@ -68,12 +68,23 @@ class CohereASREngine:
         import torch
 
         local_dir = COHERE_MODEL_LOCAL_MAP[self._model_size]
-        ensure_model_hf(COHERE_MODEL_REPO_MAP[self._model_size], local_dir)
+        model_id = COHERE_MODEL_REPO_MAP[self._model_size]
         dtype = torch.float16 if self._device.startswith("cuda") else torch.float32
-        processor = processor_cls.from_pretrained(local_dir)
-        model = model_cls.from_pretrained(local_dir, dtype=dtype)
-        model.to(self._device)
-        model.eval()
+        try:
+            ensure_model_hf(model_id, local_dir)
+            processor = processor_cls.from_pretrained(local_dir)
+            model = model_cls.from_pretrained(local_dir, dtype=dtype)
+            model.to(self._device)
+            model.eval()
+        except Exception as exc:
+            self._processor = None
+            self._model = None
+            self._dtype = None
+            raise RuntimeError(
+                "Cohere ASR 模型加载失败: "
+                f"provider=cohere, model_size={self._model_size}, "
+                f"model_id={model_id}, device={self._device}, dtype={dtype}: {exc}"
+            ) from exc
         self._processor = processor
         self._model = model
         self._dtype = dtype
