@@ -142,6 +142,18 @@ WS /v2/asr/stream
 
 > 浏览器测试页：启动加 `--web` 后访问 `/web-ui/stream`（支持麦克风与音频文件模拟推流）。
 
+**Cohere 提供方**：Nano/2B 复用上述原生端点与消息协议，不增加 Cohere 专用路由。
+`session.created` 固定声明 `mode="standard"`、`backend="vad-offline"`、
+`partial_results=false`，并按引擎能力声明 `languages_auto` 与 `word_timestamps`。
+VAD 检测到句尾后直接把内存音频交给本地 Transformers 识别，无需落盘；每个语音段只返回整句
+`final`，不伪造语句内 `partial`。`seg_id` 从 0 连续递增，`start`/`end` 保持会话毫秒时间轴；
+`with_words=false` 时省略 `words`，开启时使用 Cohere 原生词级时间戳（秒）。
+
+无效或不受支持的 `language` 提示降级为自动语言检测，`start` 后收到非致命
+`error`（`code="params_ignored"`、`fatal=false`，`message` 含 `language`），会话继续。
+短于 4 秒的语句直接按现有 VAD 句尾事件识别，不增加跨句缓冲或额外等待；短句自动检测可能不稳定，
+已知语言时建议显式传入受支持的 ISO 语言码或地区子标签。
+
 ### 鉴权
 
 配置了 API 密钥时，连接需携带其一（失败以关闭码 `1008` 拒绝）：

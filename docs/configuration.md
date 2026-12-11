@@ -74,7 +74,16 @@ venv-cohere/bin/python -m app.main --no-config \
 | CPU | FP32 | 2.039s | 2.040s | 进程峰值 RSS 3518MiB |
 
 另经真实 `POST /v2/asr` → VAD 4 chunk（两批）→ 任务轮询验证：返回 2 个语句、49 个有序词级
-时间戳，跨块偏移正确，`language=en`，无 warnings。可复现命令（路径按实际环境调整）：
+时间戳，跨块偏移正确，`language=en`，无 warnings。
+
+同日使用 `scripts/smoke_cohere_nano_ws.py` 在 CPU/FP32 上驱动真实原生 ASGI WebSocket
+`WS /v2/asr/stream`：29.3 秒语音的 147 帧产生 12 个非空 `final`、49 个有序词级时间戳，
+无 `partial`；`language=ru` 返回非致命 `params_ignored: language` 后继续识别，`stop` 后收到
+`session.closed`。独立短句会话产生 1690ms 与 1740ms 两个 final，首个在 `stop` 前到达，
+未增加短句跨句缓冲。该轮含启动共 4.90s，进程峰值 RSS 3548MiB；完整输出保存在仓库外的
+`/tmp/qwen3-asr-ticket3-nano-ws-cpu.json`。CPU 数据仅证明功能，不构成实时性能承诺。
+
+可复现命令（路径按实际环境调整）：
 
 ```bash
 hf download CohereLabs/cohere-transcribe-2.0-nano --local-dir /tmp/cohere-nano
@@ -84,6 +93,10 @@ PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_nano.py \
   --device cuda --model-dir /tmp/cohere-nano --audio /tmp/fleurs.wav \
   --output /tmp/cohere-smoke-cuda.json
 # CPU 使用同一命令，将 --device 改为 cpu 并换输出文件。
+# 原生 WebSocket smoke 会加载本地 Nano 与 FSMN-VAD，输出仍写到仓库外。
+PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_nano_ws.py \
+  --device cpu --model-dir /tmp/cohere-nano --vad-dir models/vad/fsmn \
+  --audio /tmp/fleurs.wav --output /tmp/cohere-nano-ws-cpu.json
 ```
 
 ### 服务

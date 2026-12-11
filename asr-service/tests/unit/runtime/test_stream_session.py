@@ -133,6 +133,20 @@ async def test_words_attached_when_enabled():
         ex.shutdown(wait=False)
 
 
+async def test_words_omitted_when_disabled():
+    word = types.SimpleNamespace(text="a", start_time=0.1, end_time=0.5)
+    item = types.SimpleNamespace(text="a", time_stamps=types.SimpleNamespace(items=[word]))
+    svad = FakeSVAD(events_by_call={0: [{"type": "complete", "start": 0, "end": 800}]})
+    s, asr, ex = _make_session(svad, enable_words=True, asr_result=[item])
+    try:
+        s.configure({"audio_fs": 16000, "with_words": False})
+        msgs = await _collect(s.feed_audio(_pcm_ms(800)))
+        assert msgs[0]["text"] == "a"
+        assert "words" not in msgs[0]
+    finally:
+        ex.shutdown(wait=False)
+
+
 async def test_punctuation_applied():
     punc = MagicMock()
     punc.restore.return_value = "hi。"
@@ -223,8 +237,41 @@ def test_configure_normalizes_language(raw, expected):
     """服务层把上游 language 归一成引擎规范名，避免非法 hint 击穿引擎抛 Unsupported language。"""
     s = StreamSession("sid", FakeSVAD(), MagicMock(), None,
                       ThreadPoolExecutor(max_workers=1), asyncio.Semaphore(1))
-    s.configure({"audio_fs": 16000, "language": raw})
+    warnings = s.configure({"audio_fs": 16000, "language": raw})
     assert s.language == expected
+    assert warnings == []                     # Qwen 保持既有静默降级，不新增提示
+
+
+async def test_cohere_unsupported_language_warns_and_uses_auto_detection(monkeypatch):
+    monkeypatch.setattr("app.config.ASR_PROVIDER", "cohere")
+    svad = FakeSVAD(events_by_call={0: [{"type": "complete", "start": 0, "end": 800}]})
+    s, asr, ex = _make_session(svad)
+    try:
+        warnings = s.configure({"audio_fs": 16000, "language": "ru"})
+        msgs = await _collect(s.feed_audio(_pcm_ms(800)))
+
+        assert warnings == ["language"]
+        assert asr.transcribe_array.call_args.args[2] is None
+        assert msgs[0]["type"] == "final"
+        assert msgs[0]["text"] == "hi"
+    finally:
+        ex.shutdown(wait=False)
+
+
+async def test_cohere_regional_language_reaches_engine_as_iso_code(monkeypatch):
+    monkeypatch.setattr("app.config.ASR_PROVIDER", "cohere")
+    svad = FakeSVAD(events_by_call={0: [{"type": "complete", "start": 0, "end": 800}]})
+    s, asr, ex = _make_session(svad)
+    try:
+        warnings = s.configure({"audio_fs": 16000, "language": "en-US"})
+        msgs = await _collect(s.feed_audio(_pcm_ms(800)))
+
+        assert warnings == []
+        assert asr.transcribe_array.call_count == 1   # <4s 完整段立即识别，不跨句缓冲
+        assert asr.transcribe_array.call_args.args[2] == "en"
+        assert len(msgs) == 1 and msgs[0]["type"] == "final"
+    finally:
+        ex.shutdown(wait=False)
 
 
 # ─── 空帧 / 长静音 / flush 容错 ───

@@ -176,9 +176,9 @@ class StreamSession:
                 f"audio_fs 必须在 [{_MIN_AUDIO_FS}, {_MAX_AUDIO_FS}] 范围内，收到 {audio_fs}")
         self.audio_fs = audio_fs
         if cfg_msg.get("language") is not None:
-            # 归一成引擎规范名（zh→Chinese / 带地区子标签亦可）；未识别→None 交自动检测，
-            # 避免非法 hint 击穿到引擎抛 Unsupported language
-            self.language = to_engine_language(cfg_msg.get("language"))
+            # 按提供方归一语言提示；未识别→None 交自动检测，避免非法 hint 击穿引擎。
+            self.language = to_engine_language(
+                cfg_msg.get("language"), provider=cfg.ASR_PROVIDER)
         self.wav_name = cfg_msg.get("wav_name", self.sid)
         self.vad_cache = self._svad.new_cache()
         self.seg_id = 0
@@ -274,6 +274,10 @@ class StreamSession:
     def _collect_ignored_params(self, cfg_msg: dict) -> list[str]:
         """合法但因服务端未启用对应功能而无法生效的参数（软提示，不报错）。"""
         ignored = []
+        raw_language = cfg_msg.get("language")
+        if (cfg.ASR_PROVIDER == "cohere" and raw_language
+                and to_engine_language(raw_language, provider="cohere") is None):
+            ignored.append("language")
         spk_ok = self._speaker is not None
         svc_ok = self._speaker_service is not None
         for k in ("speaker_threshold", "speaker_min_seg_ms", "speaker_max"):
