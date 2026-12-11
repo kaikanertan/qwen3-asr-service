@@ -39,7 +39,15 @@ python -m app.main --enable-openai-api --enable-dashscope-api --enable-stream \
 ./run.sh --only openai-realtime,dashscope-realtime
 ./run.sh --skip dashscope-offline
 ./run.sh --audio /path/to/speech.wav
+
+# Cohere Nano mock：精确校验真实模型 ID（仍不加载模型）
+E2E_ASR_PROVIDER=cohere E2E_MODEL_SIZE=nano ./run.sh \
+  --audio /path/to/speech.wav \
+  --expected-model-id CohereLabs/cohere-transcribe-2.0-nano
 ```
+
+`E2E_ASR_PROVIDER` / `E2E_MODEL_SIZE` 同时设置 mock 的语言分派与模型元数据；默认仍为
+Qwen 0.6B。`--expected-model-id` 要求模型清单精确匹配，未传时保持原有 Qwen 前缀校验。
 
 退出码：全部通过 0、有失败 1、前置缺失 2。
 

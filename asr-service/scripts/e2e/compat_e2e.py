@@ -146,7 +146,11 @@ def check_openai_models(args):
     models = client.models.list()
     ids = [m.id for m in models.data]
     assert ids, "models 列表为空"
-    assert ids[0].startswith("qwen3-asr"), f"模型 id 异常: {ids}"
+    if args.expected_model_id:
+        assert ids == [args.expected_model_id], (
+            f"模型 id 异常: 期望 {[args.expected_model_id]}，实际 {ids}")
+    else:
+        assert ids[0].startswith("qwen3-asr"), f"模型 id 异常: {ids}"
     return f"models={ids}"
 
 
@@ -364,6 +368,8 @@ def main():
     p.add_argument("--base-url", default="http://127.0.0.1:8765", help="服务地址")
     p.add_argument("--api-key", default="", help="Bearer api-key（服务配了才需要）")
     p.add_argument("--audio", default=_DEFAULT_AUDIO, help="测试音频（默认仓库内 16k 中文样本）")
+    p.add_argument("--expected-model-id", default="",
+                   help="要求 OpenAI 模型清单精确匹配此 ID（默认保持 Qwen 前缀校验）")
     p.add_argument("--serve-host", default="127.0.0.1",
                    help="DashScope file_urls 本地 server 的 bind/广告地址（默认回环）")
     p.add_argument("--only", default="", help="只跑这些（逗号分隔 check 名）")
