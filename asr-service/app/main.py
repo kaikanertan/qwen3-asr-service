@@ -107,6 +107,7 @@ def _log_effective_config(args):
 def _apply_cli_config(args):
     """将命令行参数写入全局配置（模式无关部分）"""
     cfg.MODEL_SOURCE = args.model_source
+    cfg.ASR_PROVIDER = getattr(args, "asr_provider", "qwen")
     cfg.MAX_SEGMENT_DURATION = args.max_segment
     asr_batch_size = getattr(args, "asr_batch_size", cfg.ASR_BATCH_SIZE)
     if asr_batch_size <= 0:
@@ -241,6 +242,10 @@ def create_app(args=None) -> FastAPI:
     _apply_cli_config(args)
 
     serve_mode = getattr(args, "serve_mode", "standard")
+    if getattr(args, "asr_provider", "qwen") == "cohere" and serve_mode == "vllm":
+        message = "Cohere 仅支持 standard 模式（本地 Transformers），不支持 vLLM"
+        logger.critical(message)
+        raise SystemExit(message)
     app = FastAPI(title="Qwen3-ASR Service", version=os.environ.get("APP_VERSION", "2.4.0"))
     # 响应压缩（vendored 前端库 1.7MB → ~426KB；仅作用于 HTTP，WS 不受影响）
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -292,12 +297,14 @@ def _assemble_standard(app: FastAPI, args) -> None:
     vram_gb = device_info.get("vram_gb")
     logger.info(f"当前运行模式：{"CPU" if is_cpu else "CUDA"}")
 
-    # 自动选择模型大小
-    model_size = args.model_size or auto_select_model_size(vram_gb)
+    # 自动选择模型档位；Cohere 缺省固定 Nano，Qwen 保持按显存选择。
+    asr_provider = getattr(args, "asr_provider", "qwen")
+    model_size = args.model_size or (
+        "nano" if asr_provider == "cohere" else auto_select_model_size(vram_gb))
 
-    # 确定对齐开关
+    # Qwen 使用独立 ForcedAligner；Cohere 在 CPU/CUDA 均使用模型原生时间戳。
     enable_align = args.enable_align
-    if should_disable_align(device, vram_gb):
+    if asr_provider == "qwen" and should_disable_align(device, vram_gb):
         if enable_align:
             logger.warning("当前设备条件不满足，强制关闭对齐模型")
         enable_align = False
@@ -306,7 +313,7 @@ def _assemble_standard(app: FastAPI, args) -> None:
     enable_punc = args.enable_punc
 
     logger.info(
-        f"运行配置: device={device}, model_size={model_size}, "
+        f"运行配置: provider={asr_provider}, device={device}, model_size={model_size}, "
         f"align={enable_align}, punc={enable_punc}"
     )
 
@@ -321,8 +328,18 @@ def _assemble_standard(app: FastAPI, args) -> None:
         logger.critical(f"VAD 模型加载失败，服务无法启动: {e}")
         sys.exit(1)
 
-    # ASR 引擎（必须）—— CPU 使用 OpenVINO，GPU 使用 Qwen ASR
-    if is_cpu:
+    # ASR 引擎（必须）：Qwen 保持 CUDA=Qwen ASR、CPU=OpenVINO；
+    # Cohere 在两个设备上都使用本地 Transformers。
+    if asr_provider == "cohere":
+        from app.engines.cohere_asr_engine import CohereASREngine
+        asr_engine = CohereASREngine(
+            model_size=model_size,
+            device=device_map,
+            enable_align=enable_align,
+            asr_batch_size=cfg.ASR_BATCH_SIZE,
+        )
+        asr_backend = "cohere_asr"
+    elif is_cpu:
         from app.engines.openvino_asr_engine import OpenVINOASREngine
         asr_engine = OpenVINOASREngine(model_size=model_size)
         asr_backend = "openvino"
@@ -488,6 +505,8 @@ def _assemble_standard(app: FastAPI, args) -> None:
     capabilities = {
         "mode": "standard",
         "offline_api": True,
+        "asr_provider": asr_provider,
+        "model_size": model_size,
         "speaker_labels": speaker_enabled,
         "speaker_identification": speaker_db_enabled,
         "audio_tagging": tagging_enabled,
@@ -523,6 +542,7 @@ def _assemble_standard(app: FastAPI, args) -> None:
         "status": "ready",
         "mode": "standard",
         "device": device,
+        "asr_provider": asr_provider,
         "model_size": model_size,
         "align_enabled": enable_align,
         "punc_enabled": enable_punc,

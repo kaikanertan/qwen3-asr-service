@@ -31,11 +31,67 @@ All parameters are passed through `bash start.sh <args>`. Config-file key = long
 | Parameter | Values | Default | Description |
 |-----------|--------|---------|-------------|
 | `--serve-mode` | `standard` / `vllm` | `standard` | Serving mode; `vllm` = vLLM native streaming (GPU-only, partial→final realtime + offline `/v2/asr`) |
-| `--device` | `auto` / `cuda` / `cpu` | `auto` | Device; `auto` detects (≥6GB VRAM → 1.7B, 4–6GB → 0.6B, <4GB disables alignment, no GPU falls back to CPU/OpenVINO) |
-| `--model-size` | `0.6b` / `1.7b` | Auto by VRAM | ASR model size |
-| `--enable-align` / `--no-align` | - | Enabled | Alignment model (word-level timestamps); force-disabled in CPU mode |
+| `--device` | `auto` / `cuda` / `cpu` | `auto` | Device; Qwen `auto` selects by VRAM and falls back to CPU/OpenVINO; Cohere uses Transformers on both CUDA and CPU |
+| `--asr-provider` | `qwen` / `cohere` | `qwen` | ASR provider; Cohere supports only local Transformers in `standard` mode and cannot be combined with `vllm` |
+| `--model-size` | Qwen: `0.6b` / `1.7b`; Cohere: `2b` / `nano` | Qwen by VRAM; Cohere `nano` | ASR model tier; invalid provider/tier combinations fail before model loading |
+| `--enable-align` / `--no-align` | - | Enabled | Qwen loads an aligner (force-disabled on CPU); Cohere emits native word timestamps on both CPU and CUDA |
 | `--use-punc` / `--no-punc` | - | Disabled | Punctuation restoration |
-| `--model-source` | `modelscope` / `huggingface` | `modelscope` | Model download source |
+| `--model-source` | `modelscope` / `huggingface` / `manual` | `modelscope` | Model source; Cohere always uses its official Hugging Face repository, while `manual` requires pre-positioned local weights |
+
+### Cohere Transcribe 2 (local Transformers)
+
+Cohere dependencies are optional and do not change the default Qwen installation. Use a separate
+environment to avoid upgrading Qwen's current Transformers version to the Git version required by
+Cohere ASR v2:
+
+```bash
+cd asr-service
+python3.12 -m venv venv-cohere
+venv-cohere/bin/python -m pip install -r requirements.txt
+venv-cohere/bin/python -m pip install -r requirements-cohere.txt
+venv-cohere/bin/python -m app.main --no-config \
+  --asr-provider cohere --model-size nano --device cuda --enable-align
+```
+
+- Nano uses `CohereLabs/cohere-transcribe-2.0-nano` and `models/asr/cohere/nano` by default;
+  `2b` maps to `CohereLabs/cohere-transcribe-2.0` and `models/asr/cohere/2b`. The global
+  ModelScope default never changes these repositories.
+- With `--model-source manual`, pre-position the corresponding repository contents; also
+  pre-position VAD and any other enabled models in their respective directories.
+- Transcription is fixed to `verbatim`. CUDA uses FP16 and CPU uses FP32; CPU is validated for
+  functional correctness only, with no real-time performance guarantee.
+- Language hints support `ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh` and regional subtags.
+  Invalid hints fall back to automatic detection, add `language` to native offline `warnings`,
+  and leave `result.language` null; no detected-language label is fabricated.
+- `requirements-cohere.txt` pins Transformers commit
+  `62de98cebec5c711df6a4286c052b12419661d11` (5.28.0.dev0), validated with real Nano/CUDA
+  and Nano/CPU smoke tests.
+
+#### Nano real-smoke evidence
+
+On 2026-12-11, an RTX 2080 Ti 11GB / 125GB RAM host ran `scripts/smoke_cohere_nano.py`
+with PyTorch 2.6.0+cu124, official Nano weights, and a 29.3-second FLEURS English speech clip.
+Both runs produced the non-empty model-card example transcript, 50 ordered word timestamps
+(ending at 27.26 seconds), and unloaded successfully.
+
+| Device | dtype | Load | Inference | Resource observation |
+|--------|-------|------|-----------|----------------------|
+| RTX 2080 Ti | FP16 | 2.737s | 0.776s | Peak reserved VRAM 1034MiB; peak process RSS 2541MiB |
+| CPU | FP32 | 2.039s | 2.040s | Peak process RSS 3518MiB |
+
+A separate real `POST /v2/asr` → four VAD chunks in two batches → task-polling run returned
+two sentences and 49 ordered word timestamps with correct chunk offsets, `language=en`, and
+no warnings. Reproduction commands (adjust paths as needed):
+
+```bash
+hf download CohereLabs/cohere-transcribe-2.0-nano --local-dir /tmp/cohere-nano
+curl -L --fail -o /tmp/fleurs.wav \
+  https://huggingface.co/datasets/hf-internal-testing/dummy-audio-samples/resolve/main/fleurs_en_us_test_0346.wav
+PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_nano.py \
+  --device cuda --model-dir /tmp/cohere-nano --audio /tmp/fleurs.wav \
+  --output /tmp/cohere-smoke-cuda.json
+# For CPU, use the same command with --device cpu and a different output file.
+```
 
 ### Service
 

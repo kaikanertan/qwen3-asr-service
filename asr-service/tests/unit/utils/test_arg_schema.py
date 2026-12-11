@@ -12,6 +12,7 @@ from app.utils.arg_schema import ARG_SPECS, build_parser, schema_defaults
 LEGACY_DEFAULTS = {
     "serve_mode": "standard",
     "device": "auto",
+    "asr_provider": "qwen",
     "model_size": None,
     "enable_align": True,
     "enable_punc": False,
@@ -92,6 +93,27 @@ LEGACY_DEFAULTS = {
 
 def test_schema_defaults_match_legacy():
     assert schema_defaults() == LEGACY_DEFAULTS
+
+
+def test_asr_provider_defaults_to_qwen_and_accepts_cohere_nano():
+    assert schema_defaults()["asr_provider"] == "qwen"
+    ns = build_parser().parse_args([
+        "--asr-provider", "cohere", "--model-size", "nano",
+    ])
+    assert ns.asr_provider == "cohere"
+    assert ns.model_size == "nano"
+
+
+def test_manual_model_source_is_accepted():
+    ns = build_parser().parse_args(["--model-source", "manual"])
+    assert ns.model_source == "manual"
+
+
+def test_cohere_accepts_2b_tier():
+    ns = build_parser().parse_args([
+        "--asr-provider", "cohere", "--model-size", "2b",
+    ])
+    assert ns.model_size == "2b"
 
 
 def test_no_args_only_meta_keys():

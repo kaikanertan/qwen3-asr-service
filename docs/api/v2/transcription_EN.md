@@ -39,7 +39,7 @@ curl -X POST http://127.0.0.1:8765/v2/asr \
 | identify_speakers | bool | false | Run voiceprint identification on the diarized speakers (requires both speaker diarization and the [voiceprint database](speakers_EN.md#speaker-diarization--voiceprint-identification) to be enabled) |
 | return_speaker_id | bool | false | Return the voiceprint-DB uuid in `segments[].speaker_id` for matched/enrolled speakers (so clients can remember voiceprints; `result.speakers[]` always carries `speaker_id` — this flag only controls per-segment attachment) |
 | with_punc | bool | server default | Whether to restore punctuation (downgrade-only toggle; no punctuation if the model isn't loaded server-side) |
-| with_words | bool | server default | Whether to emit word-level timestamps (requires the alignment model loaded) |
+| with_words | bool | server default | Whether to emit word-level timestamps (Qwen uses its aligner; Cohere uses native model timestamps) |
 | diarize | bool | server default | Whether to run speaker diarization (turn off to save compute; requires the speaker engine loaded) |
 | max_segment | int | server default | Max VAD-merge segment length (seconds), range `[1, 30]` |
 | speaker_id_threshold | float | server default | Voiceprint 1:N identification threshold, range `[0, 1]` (requires the voiceprint DB enabled) |
@@ -58,6 +58,14 @@ curl -X POST http://127.0.0.1:8765/v2/asr \
 **Unrecognized values** (typos, unsupported languages, case variants like `Zh`) **fall back to auto-detection instead of erroring** — the previous pass-through behavior that made the engine raise `Unsupported language` is now intercepted at the service layer. Offline and [real-time transcription](#real-time-transcription) share the same normalization rule.
 
 Supported languages (30): `Chinese`, `English`, `Cantonese`, `Arabic`, `German`, `French`, `Spanish`, `Portuguese`, `Indonesian`, `Italian`, `Korean`, `Russian`, `Thai`, `Vietnamese`, `Japanese`, `Turkish`, `Hindi`, `Malay`, `Dutch`, `Swedish`, `Danish`, `Finnish`, `Polish`, `Czech`, `Filipino`, `Persian`, `Greek`, `Romanian`, `Hungarian`, `Macedonian`.
+
+**Cohere provider**: the native offline API accepts only the 14 ISO codes
+`ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh`, plus regional forms such as `en-US` and `zh_CN`;
+canonical names such as `English` are not accepted. Invalid or unsupported hints fall back to
+automatic detection, add `language` to `result.warnings`, and leave `result.language` null.
+No detected-language label is returned when no valid hint was supplied. Cohere word timestamps
+are generated natively without loading Qwen ForcedAligner; Chinese/Japanese may use character/token
+granularity.
 
 Response:
 

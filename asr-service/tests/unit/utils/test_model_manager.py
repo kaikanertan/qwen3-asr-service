@@ -60,6 +60,20 @@ def test_ensure_model_huggingface_downloads(tmp_path, monkeypatch):
     fake.snapshot_download.assert_called_once_with(repo_id="repo/id", local_dir=str(d))
 
 
+# ─── ensure_model_hf ───
+
+def test_ensure_model_hf_uses_runtime_manual_mode_without_downloading(
+        tmp_path, monkeypatch):
+    fake = _inject_fake("huggingface_hub", monkeypatch)
+    monkeypatch.setattr(mm, "MODEL_SOURCE", "modelscope")  # 模拟启动前的陈旧导入值
+    monkeypatch.setattr(mm.cfg, "MODEL_SOURCE", "manual")
+
+    with pytest.raises(FileNotFoundError, match="手动模式"):
+        mm.ensure_model_hf("CohereLabs/cohere-transcribe-2.0-nano",
+                           str(tmp_path / "missing"))
+    fake.snapshot_download.assert_not_called()
+
+
 # ─── ensure_model_modelscope ───
 
 def test_ensure_model_modelscope_skips_when_present(tmp_path, monkeypatch):

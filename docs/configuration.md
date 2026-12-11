@@ -31,11 +31,60 @@
 | 参数 | 取值 | 默认值 | 说明 |
 |------|------|--------|------|
 | `--serve-mode` | `standard` / `vllm` | `standard` | 运行模式；`vllm`=vLLM 原生流式（GPU 专用，partial→final 实时 + 离线 `/v2/asr`） |
-| `--device` | `auto` / `cuda` / `cpu` | `auto` | 运行设备，`auto` 自动检测（≥6GB 显存选 1.7B，4–6GB 选 0.6B，<4GB 关对齐，无 GPU 回退 CPU/OpenVINO） |
-| `--model-size` | `0.6b` / `1.7b` | 按显存自动选择 | ASR 模型大小 |
-| `--enable-align` / `--no-align` | - | 开启 | 对齐模型（单词级时间戳）；CPU 模式强制关闭 |
+| `--device` | `auto` / `cuda` / `cpu` | `auto` | 运行设备；Qwen `auto` 按显存选档，无 GPU 回退 CPU/OpenVINO；Cohere 在 CUDA/CPU 均用 Transformers |
+| `--asr-provider` | `qwen` / `cohere` | `qwen` | ASR 提供方；Cohere 仅支持 `standard` 本地 Transformers，不能与 `vllm` 组合 |
+| `--model-size` | Qwen: `0.6b` / `1.7b`；Cohere: `2b` / `nano` | Qwen 按显存；Cohere 固定 `nano` | ASR 模型档位，非法提供方/档位组合在装载前报错 |
+| `--enable-align` / `--no-align` | - | 开启 | Qwen 加载对齐模型（CPU 强制关闭）；Cohere 使用模型原生词级时间戳，CPU 也可开启 |
 | `--use-punc` / `--no-punc` | - | 关闭 | 标点恢复 |
-| `--model-source` | `modelscope` / `huggingface` | `modelscope` | 模型下载源（国内推荐 modelscope） |
+| `--model-source` | `modelscope` / `huggingface` / `manual` | `modelscope` | 模型下载源；Cohere 始终使用官方 Hugging Face 仓库，`manual` 要求预放本地权重 |
+
+### Cohere Transcribe 2（本地 Transformers）
+
+Cohere 依赖是独立可选项，不影响默认 Qwen 安装。建议使用单独环境，避免将 Qwen 当前依赖的
+Transformers 版本升级为 Cohere ASR v2 所需的 Git 版本：
+
+```bash
+cd asr-service
+python3.12 -m venv venv-cohere
+venv-cohere/bin/python -m pip install -r requirements.txt
+venv-cohere/bin/python -m pip install -r requirements-cohere.txt
+venv-cohere/bin/python -m app.main --no-config \
+  --asr-provider cohere --model-size nano --device cuda --enable-align
+```
+
+- Nano 官方仓库为 `CohereLabs/cohere-transcribe-2.0-nano`，默认目录为
+  `models/asr/cohere/nano`；`2b` 对应 `CohereLabs/cohere-transcribe-2.0` 与
+  `models/asr/cohere/2b`。全局 ModelScope 默认源不会改变这些仓库。
+- `--model-source manual` 时须预先放置相同仓库内容；VAD 等其余已启用模型也须按各自目录预放。
+- 转写固定为 `verbatim`。CUDA 使用 FP16，CPU 使用 FP32；CPU 仅保证功能正确，不承诺实时性能。
+- 语言提示支持 `ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh` 及地区子标签；无效提示降级为自动检测，
+  原生离线结果通过 `warnings: ["language"]` 提示，且 `language` 保持 `null`，不会伪造检测标签。
+- `requirements-cohere.txt` 锁定 Transformers 提交
+  `62de98cebec5c711df6a4286c052b12419661d11`（5.28.0.dev0），经 Nano/CUDA 与 Nano/CPU 真实验证。
+
+#### Nano 真实 smoke 记录
+
+2026-12-11 在 RTX 2080 Ti 11GB / 125GB RAM 主机上，使用 PyTorch 2.6.0+cu124、官方 Nano
+权重和 29.3 秒 FLEURS 英语真实语音运行 `scripts/smoke_cohere_nano.py`。两组均得到模型卡示例的
+完整非空文本、50 个有序词级时间戳（末尾 27.26 秒）并正常卸载。
+
+| 设备 | dtype | 装载 | 推理 | 资源观测 |
+|------|-------|------|------|----------|
+| RTX 2080 Ti | FP16 | 2.737s | 0.776s | 峰值 reserved 显存 1034MiB；进程峰值 RSS 2541MiB |
+| CPU | FP32 | 2.039s | 2.040s | 进程峰值 RSS 3518MiB |
+
+另经真实 `POST /v2/asr` → VAD 4 chunk（两批）→ 任务轮询验证：返回 2 个语句、49 个有序词级
+时间戳，跨块偏移正确，`language=en`，无 warnings。可复现命令（路径按实际环境调整）：
+
+```bash
+hf download CohereLabs/cohere-transcribe-2.0-nano --local-dir /tmp/cohere-nano
+curl -L --fail -o /tmp/fleurs.wav \
+  https://huggingface.co/datasets/hf-internal-testing/dummy-audio-samples/resolve/main/fleurs_en_us_test_0346.wav
+PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_nano.py \
+  --device cuda --model-dir /tmp/cohere-nano --audio /tmp/fleurs.wav \
+  --output /tmp/cohere-smoke-cuda.json
+# CPU 使用同一命令，将 --device 改为 cpu 并换输出文件。
+```
 
 ### 服务
 

@@ -82,6 +82,8 @@ class ASRPipeline:
             warnings.append("with_punc")
         if opts.get("with_words") is True and not self.asr.align_enabled:
             warnings.append("with_words")
+        if opts.get("language_unsupported") is True:
+            warnings.append("language")
         if opts.get("diarize") is True and self.speaker is None:
             warnings.append("diarize")
         # 声纹识别真正能跑的前提：声纹库 + 说话人引擎 + diarize 同时就位（diarize 关时

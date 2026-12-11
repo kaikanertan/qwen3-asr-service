@@ -11,7 +11,8 @@ ENABLE_WEB = False              # Web UI 是否挂载（--web 实际挂载时置
 # ─── 启动参数默认值（由 main.py argparse 覆盖） ───
 
 DEVICE = "auto"                 # "auto" | "cuda" | "cpu"
-ASR_MODEL_SIZE = "0.6b"         # "0.6b" | "1.7b"
+ASR_PROVIDER = "qwen"           # "qwen" | "cohere"
+ASR_MODEL_SIZE = "0.6b"         # Qwen: "0.6b" | "1.7b"; Cohere: "2b" | "nano"
 ENABLE_ALIGN = True             # 是否加载对齐模型
 ENABLE_PUNC = True              # 是否启用标点恢复
 MODEL_SOURCE = os.environ.get("MODEL_SOURCE", "modelscope")
@@ -50,6 +51,16 @@ MODEL_REPO_MAP = {
         "asr_1.7b": "Qwen/Qwen3-ASR-1.7B",
         "aligner": "Qwen/Qwen3-ForcedAligner-0.6B",
     },
+}
+
+# Cohere 官方权重仅使用 Hugging Face，不跟随全局 ModelScope 默认源。
+COHERE_MODEL_REPO_MAP = {
+    "2b": "CohereLabs/cohere-transcribe-2.0",
+    "nano": "CohereLabs/cohere-transcribe-2.0-nano",
+}
+COHERE_MODEL_LOCAL_MAP = {
+    "2b": os.path.join(ASR_MODEL_DIR, "cohere", "2b"),
+    "nano": os.path.join(ASR_MODEL_DIR, "cohere", "nano"),
 }
 
 # 仅 ModelScope 提供的模型（不受 MODEL_SOURCE 影响）

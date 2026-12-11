@@ -106,6 +106,8 @@ class StreamCapabilities(BaseModel):
 class CapabilitiesResponse(BaseModel):
     mode: str                          # "standard" | "vllm"
     offline_api: bool
+    asr_provider: str = "qwen"         # "qwen" | "cohere"
+    model_size: str | None = None      # 实际装载的模型档位
     speaker_labels: bool = False       # 说话人分离总开关（离线+实时同一开关）
     speaker_identification: bool = False   # 声纹库真名识别（enroll/identify 可用）
     audio_tagging: bool = False        # 通用音频事件标注（离线 audio_events）
@@ -123,13 +125,14 @@ class HealthResponse(BaseModel):
     status: str                        # "ready" | "loading" | "error"
     mode: str = "standard"             # 当前运行模式："standard" | "vllm"
     device: str                        # "cuda" | "cpu"
-    model_size: str | None = None      # "0.6b" | "1.7b"
+    asr_provider: str = "qwen"         # "qwen" | "cohere"
+    model_size: str | None = None      # Qwen: 0.6b/1.7b；Cohere: 2b/nano
     align_enabled: bool = False
     punc_enabled: bool = False
     speaker_enabled: bool = False
     speaker_db_enabled: bool = False
     audio_tagging_enabled: bool = False
-    asr_backend: str | None = None     # "qwen_asr" | "openvino"
+    asr_backend: str | None = None     # "qwen_asr" | "openvino" | "cohere_asr" | "vllm"
     vad_backend: str | None = None     # "pytorch" | "onnx"
     punc_backend: str | None = None    # "pytorch" | "onnx"
     config_file: str | None = None     # 本次生效的配置文件名（None = 未加载配置文件）

@@ -77,6 +77,51 @@ def test_warnings_for_unavailable_features(run_env, tmp_path):
     assert "speaker_id_threshold/margin" in w
 
 
+def test_unsupported_language_hint_uses_auto_detection_and_warnings(
+        run_env, tmp_path):
+    pipe = _make_pipe()
+    result = pipe.run(
+        str(tmp_path / "a.mp3"), "t-language", language=None,
+        options={"language_unsupported": True})
+    assert result["language"] is None
+    assert "language" in result["warnings"]
+
+
+def test_cohere_native_words_use_chunk_offsets_and_output_toggle(run_env, tmp_path):
+    from app.engines.cohere_asr_engine import (
+        CohereTimeStamps, CohereTranscription, CohereWord)
+
+    class FakeCohere:
+        align_enabled = True
+        batch_size = 32
+
+        def batch_transcribe(self, audio_paths, language):
+            assert language == "en"
+            return [
+                CohereTranscription(
+                    text=f"chunk-{index}",
+                    time_stamps=CohereTimeStamps([
+                        CohereWord(f"word-{index}", 0.1, 0.5)]),
+                )
+                for index, _ in enumerate(audio_paths)
+            ]
+
+    vad = types.SimpleNamespace(detect=lambda p: [(0, 3000), (8000, 11000)])
+    pipe = ASRPipeline(asr_engine=FakeCohere(), vad_engine=vad)
+    result = pipe.run(str(tmp_path / "a.mp3"), "cohere-words", language="en")
+
+    assert result["full_text"] == "chunk-0chunk-1"
+    assert result["segments"][0]["words"][0]["start"] == 0.1
+    assert result["segments"][1]["words"][0] == {
+        "text": "word-1", "start": 8.1, "end": 8.5}
+
+    without_words = pipe.run(
+        str(tmp_path / "a.mp3"), "cohere-no-words", language="en",
+        options={"with_words": False})
+    assert without_words["full_text"] == result["full_text"]
+    assert all("words" not in segment for segment in without_words["segments"])
+
+
 def test_no_warnings_key_when_clean(run_env, tmp_path):
     pipe = _make_pipe(punc=FakePunc())
     result = pipe.run(str(tmp_path / "a.mp3"), "t1", options={"with_punc": False})

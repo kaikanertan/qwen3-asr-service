@@ -18,12 +18,17 @@ _ISO_TO_QWEN = {
     "ro": "Romanian", "hu": "Hungarian", "mk": "Macedonian",
 }
 _QWEN_CANONICAL = {v.lower(): v for v in _ISO_TO_QWEN.values()}
+COHERE_LANGUAGES = frozenset({
+    "ar", "de", "el", "en", "es", "fr", "it",
+    "ja", "ko", "nl", "pl", "pt", "vi", "zh",
+})
 
 
-def to_engine_language(code: str | None) -> str | None:
-    """上游 language（ISO-639-1 码 / 规范名 / 带地区子标签）→ Qwen3-ASR 规范名。
+def to_engine_language(code: str | None, provider: str = "qwen") -> str | None:
+    """按 ASR 提供方归一语言提示；空值或不受支持的提示返回 None（自动检测）。
 
-    None/空/未识别 → None（交引擎自动检测），避免非法 hint 击穿到引擎抛错。
+    Qwen 保持既有规范名契约；Cohere 仅接受其 14 个 ISO 语言码，地区子标签
+    统一归一到主语言码。None 不表示检测出的语言，只是未提供有效语言提示。
     """
     if code is None:
         return None
@@ -31,9 +36,11 @@ def to_engine_language(code: str | None) -> str | None:
     if not s:
         return None
     key = s.lower()
+    primary = key.replace("_", "-").split("-", 1)[0]
+    if provider == "cohere":
+        return primary if primary in COHERE_LANGUAGES else None
     if key in _QWEN_CANONICAL:                          # 已是规范名（Chinese/english…）
         return _QWEN_CANONICAL[key]
     if key in _ISO_TO_QWEN:                             # 纯 ISO 码（zh/en…）
         return _ISO_TO_QWEN[key]
-    primary = key.replace("_", "-").split("-", 1)[0]    # zh-CN / en_US → 取主标签
     return _ISO_TO_QWEN.get(primary)

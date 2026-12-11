@@ -7,10 +7,11 @@
 
 serve_mode: standard        # standard | vllm（vllm=vLLM 原生流式，GPU 专用，含 partial→final；调优见下方 vLLM 段）
 device: auto                # auto | cuda | cpu（auto 自动检测：有 GPU 用 cuda，否则回退 cpu）
-model_size: 0.6b            # 0.6b | 1.7b（删除本行 = 按显存自动选择）
-enable_align: false         # 词级时间戳对齐模型（需要时打开；CPU 模式不支持）
+asr_provider: qwen          # qwen | cohere（cohere=本地 Transformers，仅 standard；默认 Nano）
+model_size: 0.6b            # Qwen: 0.6b | 1.7b；Cohere: 2b | nano（删除本行 = 按提供方自动选择）
+enable_align: false         # Qwen 词级时间戳对齐模型；Cohere 使用模型原生词级时间戳
 use_punc: false             # 标点恢复
-model_source: modelscope    # modelscope | huggingface
+model_source: modelscope    # modelscope | huggingface | manual（Cohere 权重始终来自官方 Hugging Face 仓库）
 
 host: 127.0.0.1
 port: 8765

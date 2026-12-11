@@ -148,7 +148,7 @@ def test_duplicate_key_exits(service_root):
 
 def test_type_error_includes_choices_hint(service_root):
     """最常见笔误 model_size: 1.7（YAML 浮点）应提示合法值，而非干巴巴的类型报错。"""
-    with pytest.raises(SystemExit, match=r"model_size: 期望字符串.*可选 0\.6b \| 1\.7b"):
+    with pytest.raises(SystemExit, match=r"model_size: 期望字符串.*可选 0\.6b \| 1\.7b \| 2b \| nano"):
         cf.validate_config({"model_size": 1.7})
 
 
@@ -166,6 +166,30 @@ def test_merge_defaults_only(service_root):
     merged = cf.merge_runtime_config(_ns(no_config=True))
     assert vars(merged) == schema_defaults()
     assert cfg.CONFIG_FILE is None
+
+
+def test_merge_cohere_defaults_to_nano(service_root):
+    merged = cf.merge_runtime_config(_ns(no_config=True, asr_provider="cohere"))
+    assert merged.model_size == "nano"
+
+
+@pytest.mark.parametrize("provider,model_size", [
+    ("qwen", "2b"),
+    ("qwen", "nano"),
+    ("cohere", "0.6b"),
+    ("cohere", "1.7b"),
+])
+def test_merge_rejects_invalid_provider_model_combinations(
+        service_root, provider, model_size):
+    with pytest.raises(SystemExit, match="ASR 提供方与模型档位不匹配"):
+        cf.merge_runtime_config(_ns(
+            no_config=True, asr_provider=provider, model_size=model_size))
+
+
+def test_merge_rejects_cohere_vllm_before_startup(service_root):
+    with pytest.raises(SystemExit, match="Cohere 仅支持 standard"):
+        cf.merge_runtime_config(_ns(
+            no_config=True, asr_provider="cohere", serve_mode="vllm"))
 
 
 def test_merge_env_over_defaults(service_root, monkeypatch):
@@ -228,6 +252,7 @@ def test_example_passes_schema_validation():
     parsed = cf.load_config_file(example)
     # 评审定稿的关键默认值组合（2026-06-04）
     assert parsed["device"] == "auto"   # 自动检测：无 GPU 回退 CPU，避免首次生成 config 即写死 cuda 崩溃
+    assert parsed["asr_provider"] == "qwen"
     assert parsed["host"] == "127.0.0.1"
     assert parsed["model_size"] == "0.6b"
     assert parsed["asr_batch_size"] == 32

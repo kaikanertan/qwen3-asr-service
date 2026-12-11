@@ -1,6 +1,7 @@
 import os
 import logging
 from app.config import MODEL_SOURCE
+import app.config as cfg
 
 logger = logging.getLogger(__name__)
 
@@ -43,13 +44,13 @@ def ensure_model_hf(repo_id: str, local_dir: str):
     """强制从 HuggingFace 下载（用于仅 HF 提供的模型，如 PANNs 32k / YAMNet）。
 
     不受 MODEL_SOURCE 影响（这些仓库 ModelScope 无可信镜像，见音频标注设计 §5）；
-    手动模式下要求用户自行放置。
+    手动模式下要求用户自行放置。运行时读取 cfg，避免启动前的导入快照覆盖 CLI manual。
     """
     if os.path.exists(local_dir) and os.listdir(local_dir):
         logger.info(f"模型已存在: {local_dir}")
         return
 
-    if MODEL_SOURCE == "manual":
+    if cfg.MODEL_SOURCE == "manual":
         raise FileNotFoundError(
             f"模型未找到: {local_dir}\n"
             f"当前为手动模式，请将模型文件放入该目录后重启服务。\n"
