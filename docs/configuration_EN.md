@@ -53,6 +53,8 @@ venv-cohere/bin/python -m app.main --no-config \
   --asr-provider cohere --model-size nano --device cuda --enable-align
 ```
 
+- Select 2B explicitly with `--model-size 2b`; when no Cohere tier is specified, the service still
+  selects Nano and never switches tiers based on available VRAM.
 - Nano uses `CohereLabs/cohere-transcribe-2.0-nano` and `models/asr/cohere/nano` by default;
   `2b` maps to `CohereLabs/cohere-transcribe-2.0` and `models/asr/cohere/2b`. The global
   ModelScope default never changes these repositories.
@@ -64,12 +66,12 @@ venv-cohere/bin/python -m app.main --no-config \
   Invalid hints fall back to automatic detection, add `language` to native offline `warnings`,
   and leave `result.language` null; no detected-language label is fabricated.
 - `requirements-cohere.txt` pins Transformers commit
-  `62de98cebec5c711df6a4286c052b12419661d11` (5.28.0.dev0), validated with real Nano/CUDA
-  and Nano/CPU smoke tests.
+  `62de98cebec5c711df6a4286c052b12419661d11` (5.28.0.dev0), validated with real Nano/CUDA,
+  Nano/CPU, and 2B/CPU smoke tests.
 
 #### Nano real-smoke evidence
 
-On 2026-12-11, an RTX 2080 Ti 11GB / 125GB RAM host ran `scripts/smoke_cohere_nano.py`
+On 2026-12-11, an RTX 2080 Ti 11GB / 125GB RAM host ran `scripts/smoke_cohere.py`
 with PyTorch 2.6.0+cu124, official Nano weights, and a 29.3-second FLEURS English speech clip.
 Both runs produced the non-empty model-card example transcript, 50 ordered word timestamps
 (ending at 27.26 seconds), and unloaded successfully.
@@ -83,7 +85,7 @@ A separate real `POST /v2/asr` → four VAD chunks in two batches → task-polli
 two sentences and 49 ordered word timestamps with correct chunk offsets, `language=en`, and
 no warnings.
 
-On the same day, `scripts/smoke_cohere_nano_ws.py` drove the real native ASGI WebSocket
+On the same day, `scripts/smoke_cohere_ws.py` drove the real native ASGI WebSocket
 `WS /v2/asr/stream` on CPU/FP32. The 147 frames of the 29.3-second clip produced 12 non-empty
 `final` messages and 49 ordered word timestamps, with no `partial`. The unsupported `language=ru`
 hint produced non-fatal `params_ignored: language` and transcription continued; `stop` produced
@@ -93,19 +95,40 @@ including startup and peaked at 3548MiB RSS; the full output was retained outsid
 `/tmp/qwen3-asr-ticket3-nano-ws-cpu.json`. These CPU observations establish functionality only, not
 real-time performance.
 
+#### 2B real-smoke evidence
+
+On the same host, dependency commit, and audio, explicit `--model-size 2b` on CPU/FP32 loaded the
+official `CohereLabs/cohere-transcribe-2.0` weights in 2.452 seconds. Single inference took 5.935
+seconds and two-item batch inference took 9.911 seconds. The single result and both batch results
+were non-empty and each contained 50 ordered native word timestamps ending at 27.25 seconds.
+Peak process RSS was 13473MiB and the engine unloaded successfully. The full report is outside the
+repository at `/tmp/qwen3-asr-ticket4-smoke-cpu.json`.
+
+A real native `POST /v2/asr` run split the 29.3-second input into four VAD chunks in two ASR batches
+and returned two sentences and 50 ordered word timestamps with correct chunk offsets. The unsupported
+`language=ru` hint fell back to automatic detection with `language=null` and
+`warnings=["language"]`. Its report is `/tmp/qwen3-asr-ticket4-native-api-cpu.json`.
+
+The 2B/CPU native WebSocket smoke produced 12 non-empty `final` messages and no `partial` messages,
+with ordered, in-range word timestamps on the realtime segment timeline. The first short-utterance
+final arrived before `stop`, confirming no added cross-utterance buffering, and the connection closed
+normally. The run took 13.485 seconds including startup and peaked at 13237MiB RSS; its report is
+`/tmp/qwen3-asr-ticket4-ws-cpu.json`. These CPU observations are not a real-time performance promise.
+
 Reproduction commands (adjust paths as needed):
 
 ```bash
 hf download CohereLabs/cohere-transcribe-2.0-nano --local-dir /tmp/cohere-nano
 curl -L --fail -o /tmp/fleurs.wav \
   https://huggingface.co/datasets/hf-internal-testing/dummy-audio-samples/resolve/main/fleurs_en_us_test_0346.wav
-PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_nano.py \
-  --device cuda --model-dir /tmp/cohere-nano --audio /tmp/fleurs.wav \
+PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere.py \
+  --model-size nano --device cuda --model-dir /tmp/cohere-nano --audio /tmp/fleurs.wav \
   --output /tmp/cohere-smoke-cuda.json
 # For CPU, use the same command with --device cpu and a different output file.
+# For 2B, download CohereLabs/cohere-transcribe-2.0 and pass --model-size 2b with its --model-dir.
 # The native WebSocket smoke loads local Nano and FSMN-VAD and writes outside the repo.
-PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_nano_ws.py \
-  --device cpu --model-dir /tmp/cohere-nano --vad-dir models/vad/fsmn \
+PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_ws.py \
+  --model-size nano --device cpu --model-dir /tmp/cohere-nano --vad-dir models/vad/fsmn \
   --audio /tmp/fleurs.wav --output /tmp/cohere-nano-ws-cpu.json
 ```
 

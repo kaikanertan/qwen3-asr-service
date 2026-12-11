@@ -1,5 +1,5 @@
 # Optional Cohere Transcribe 2 support; install after requirements.txt.
 # Python 3.11+ and the base PyTorch dependency are required.
 # Cohere ASR v2 is not in a released Transformers version yet; pin the exact
-# upstream commit validated with CohereLabs/cohere-transcribe-2.0-nano.
+# upstream commit validated with Cohere Transcribe 2 Nano and 2B.
 transformers[audio] @ git+https://github.com/huggingface/transformers.git@62de98cebec5c711df6a4286c052b12419661d11

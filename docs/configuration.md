@@ -52,6 +52,7 @@ venv-cohere/bin/python -m app.main --no-config \
   --asr-provider cohere --model-size nano --device cuda --enable-align
 ```
 
+- 显式选择 2B 时使用 `--model-size 2b`；Cohere 未指定档位时仍固定为 Nano，不会按显存自动改档。
 - Nano 官方仓库为 `CohereLabs/cohere-transcribe-2.0-nano`，默认目录为
   `models/asr/cohere/nano`；`2b` 对应 `CohereLabs/cohere-transcribe-2.0` 与
   `models/asr/cohere/2b`。全局 ModelScope 默认源不会改变这些仓库。
@@ -60,12 +61,12 @@ venv-cohere/bin/python -m app.main --no-config \
 - 语言提示支持 `ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh` 及地区子标签；无效提示降级为自动检测，
   原生离线结果通过 `warnings: ["language"]` 提示，且 `language` 保持 `null`，不会伪造检测标签。
 - `requirements-cohere.txt` 锁定 Transformers 提交
-  `62de98cebec5c711df6a4286c052b12419661d11`（5.28.0.dev0），经 Nano/CUDA 与 Nano/CPU 真实验证。
+  `62de98cebec5c711df6a4286c052b12419661d11`（5.28.0.dev0），经 Nano/CUDA、Nano/CPU 与 2B/CPU 真实验证。
 
 #### Nano 真实 smoke 记录
 
 2026-12-11 在 RTX 2080 Ti 11GB / 125GB RAM 主机上，使用 PyTorch 2.6.0+cu124、官方 Nano
-权重和 29.3 秒 FLEURS 英语真实语音运行 `scripts/smoke_cohere_nano.py`。两组均得到模型卡示例的
+权重和 29.3 秒 FLEURS 英语真实语音运行 `scripts/smoke_cohere.py`。两组均得到模型卡示例的
 完整非空文本、50 个有序词级时间戳（末尾 27.26 秒）并正常卸载。
 
 | 设备 | dtype | 装载 | 推理 | 资源观测 |
@@ -76,12 +77,27 @@ venv-cohere/bin/python -m app.main --no-config \
 另经真实 `POST /v2/asr` → VAD 4 chunk（两批）→ 任务轮询验证：返回 2 个语句、49 个有序词级
 时间戳，跨块偏移正确，`language=en`，无 warnings。
 
-同日使用 `scripts/smoke_cohere_nano_ws.py` 在 CPU/FP32 上驱动真实原生 ASGI WebSocket
+同日使用 `scripts/smoke_cohere_ws.py` 在 CPU/FP32 上驱动真实原生 ASGI WebSocket
 `WS /v2/asr/stream`：29.3 秒语音的 147 帧产生 12 个非空 `final`、49 个有序词级时间戳，
 无 `partial`；`language=ru` 返回非致命 `params_ignored: language` 后继续识别，`stop` 后收到
 `session.closed`。独立短句会话产生 1690ms 与 1740ms 两个 final，首个在 `stop` 前到达，
 未增加短句跨句缓冲。该轮含启动共 4.90s，进程峰值 RSS 3548MiB；完整输出保存在仓库外的
 `/tmp/qwen3-asr-ticket3-nano-ws-cpu.json`。CPU 数据仅证明功能，不构成实时性能承诺。
+
+#### 2B 真实 smoke 记录
+
+同一主机、依赖提交和音频上，显式 `--model-size 2b` 的 CPU/FP32 smoke 成功装载官方
+`CohereLabs/cohere-transcribe-2.0`：装载 2.452s，单条推理 5.935s，双输入批量推理 9.911s；
+单条与两个批量结果均为非空文本，各含 50 个有序词级时间戳，末词结束于 27.25 秒，进程峰值
+RSS 13473MiB，正常卸载。完整输出位于仓库外 `/tmp/qwen3-asr-ticket4-smoke-cpu.json`。
+
+真实原生 `POST /v2/asr` 将 29.3 秒音频切成 4 个 VAD chunk、分 2 批识别，返回 2 个语句和
+50 个有序且块偏移正确的词级时间戳；`language=ru` 按约定降级为自动检测，返回
+`language=null` 与 `warnings=["language"]`。输出位于 `/tmp/qwen3-asr-ticket4-native-api-cpu.json`。
+
+2B/CPU 原生 WebSocket smoke 产生 12 个非空 `final`，无 `partial`，实时段内词级时间轴有序且
+范围正确；短句首个 final 在 `stop` 前到达，未增加跨句缓冲，连接正常关闭。含启动共 13.485s，
+峰值 RSS 13237MiB，输出位于 `/tmp/qwen3-asr-ticket4-ws-cpu.json`。CPU 数据不构成实时性能承诺。
 
 可复现命令（路径按实际环境调整）：
 
@@ -89,13 +105,14 @@ venv-cohere/bin/python -m app.main --no-config \
 hf download CohereLabs/cohere-transcribe-2.0-nano --local-dir /tmp/cohere-nano
 curl -L --fail -o /tmp/fleurs.wav \
   https://huggingface.co/datasets/hf-internal-testing/dummy-audio-samples/resolve/main/fleurs_en_us_test_0346.wav
-PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_nano.py \
-  --device cuda --model-dir /tmp/cohere-nano --audio /tmp/fleurs.wav \
+PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere.py \
+  --model-size nano --device cuda --model-dir /tmp/cohere-nano --audio /tmp/fleurs.wav \
   --output /tmp/cohere-smoke-cuda.json
 # CPU 使用同一命令，将 --device 改为 cpu 并换输出文件。
+# 2B 改为下载 CohereLabs/cohere-transcribe-2.0，并传 --model-size 2b 与对应 --model-dir。
 # 原生 WebSocket smoke 会加载本地 Nano 与 FSMN-VAD，输出仍写到仓库外。
-PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_nano_ws.py \
-  --device cpu --model-dir /tmp/cohere-nano --vad-dir models/vad/fsmn \
+PYTHONPATH=. venv-cohere/bin/python scripts/smoke_cohere_ws.py \
+  --model-size nano --device cpu --model-dir /tmp/cohere-nano --vad-dir models/vad/fsmn \
   --audio /tmp/fleurs.wav --output /tmp/cohere-nano-ws-cpu.json
 ```
 
