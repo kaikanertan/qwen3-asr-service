@@ -39,7 +39,7 @@ curl -X POST http://127.0.0.1:8765/v2/asr \
 | identify_speakers | bool | false | 对分离出的说话人做声纹识别（需说话人分离与[声纹库](speakers.md#说话人分离与声纹识别)均已启用） |
 | return_speaker_id | bool | false | 命中/登记的说话人在 `segments[].speaker_id` 回传声纹库 uuid（供客户端记忆声纹；`result.speakers[]` 映射恒含 `speaker_id`，本开关仅控制是否落到段级） |
 | with_punc | bool | 服务端默认 | 是否做标点恢复（降级开关，只能关；服务端未加载标点模型则本就无标点） |
-| with_words | bool | 服务端默认 | 是否输出词级时间戳（需对齐模型已加载） |
+| with_words | bool | 服务端默认 | 是否输出词级时间戳（Qwen 需对齐模型；Cohere 使用模型原生时间戳） |
 | diarize | bool | 服务端默认 | 是否做说话人分离（关闭可省算力；需说话人引擎已加载） |
 | max_segment | int | 服务端默认 | VAD 切片合并最大时长（秒），范围 `[1, 30]` |
 | speaker_id_threshold | float | 服务端默认 | 声纹 1:N 识别阈，范围 `[0, 1]`（需声纹库已启用） |
@@ -58,6 +58,12 @@ curl -X POST http://127.0.0.1:8765/v2/asr \
 **无法识别的取值**（拼写错误、未支持语种、`Zh` 这类大小写变体）一律**降级为自动检测，不再报错**——既往直接透传导致引擎抛 `Unsupported language` 的行为已在服务层拦截。离线与[实时转写](#实时转写)共用同一归一化规则。
 
 支持语种（30）：`Chinese`、`English`、`Cantonese`、`Arabic`、`German`、`French`、`Spanish`、`Portuguese`、`Indonesian`、`Italian`、`Korean`、`Russian`、`Thai`、`Vietnamese`、`Japanese`、`Turkish`、`Hindi`、`Malay`、`Dutch`、`Swedish`、`Danish`、`Finnish`、`Polish`、`Czech`、`Filipino`、`Persian`、`Greek`、`Romanian`、`Hungarian`、`Macedonian`。
+
+**Cohere 提供方**：原生离线接口仅接受 14 个 ISO 码
+`ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh`，以及 `en-US`、`zh_CN` 等地区子标签；不接受
+`English` 等规范英文名。无效或不受支持的提示降级为自动检测，`result.warnings` 包含
+`language`，`result.language` 为 `null`。未提供有效提示时同样不返回检测到的语言标签。
+Cohere 词级时间戳由模型原生生成，不加载 Qwen ForcedAligner；中文/日文可能表现为字/token 粒度。
 
 响应：
 

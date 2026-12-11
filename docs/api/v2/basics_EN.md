@@ -59,6 +59,7 @@ GET /v2/health
   "status": "ready",
   "mode": "standard",
   "device": "cuda",
+  "asr_provider": "qwen",
   "model_size": "0.6b",
   "align_enabled": true,
   "punc_enabled": false,
@@ -71,6 +72,8 @@ GET /v2/health
   "capabilities": {
     "mode": "standard",
     "offline_api": true,
+    "asr_provider": "qwen",
+    "model_size": "0.6b",
     "speaker_labels": false,
     "speaker_identification": false,
     "stream": {
@@ -90,12 +93,13 @@ GET /v2/health
 | status | Service status, `ready` means operational (503 when not ready) |
 | mode | Serving mode: `standard` / `vllm` |
 | device | Running device: `cuda` / `cpu` |
-| model_size | ASR model size: `0.6b` / `1.7b` |
-| align_enabled | Whether the alignment model is enabled (word-level timestamps) |
+| asr_provider | ASR provider: `qwen` / `cohere` |
+| model_size | Actual model tier: Qwen `0.6b` / `1.7b`; Cohere `2b` / `nano` |
+| align_enabled | Whether word timestamps are enabled (Qwen aligner or Cohere native capability) |
 | punc_enabled | Whether punctuation restoration is enabled |
 | speaker_enabled | Whether speaker diarization is enabled (`enable_speaker`) |
 | speaker_db_enabled | Whether the voiceprint database is available (enabled and model_tag matches) |
-| asr_backend | ASR backend: `qwen_asr` / `openvino` |
+| asr_backend | ASR backend: `qwen_asr` / `openvino` / `cohere_asr` / `vllm` |
 | vad_backend | VAD backend: `pytorch` / `onnx` |
 | punc_backend | Punctuation backend: `pytorch` / `onnx` / `disabled` |
 | config_file | Name of the active config file (`null` = no config file loaded) |

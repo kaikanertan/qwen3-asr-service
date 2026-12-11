@@ -59,6 +59,7 @@ GET /v2/health
   "status": "ready",
   "mode": "standard",
   "device": "cuda",
+  "asr_provider": "qwen",
   "model_size": "0.6b",
   "align_enabled": true,
   "punc_enabled": false,
@@ -71,6 +72,8 @@ GET /v2/health
   "capabilities": {
     "mode": "standard",
     "offline_api": true,
+    "asr_provider": "qwen",
+    "model_size": "0.6b",
     "speaker_labels": false,
     "speaker_identification": false,
     "audio_tagging": false,
@@ -93,12 +96,13 @@ GET /v2/health
 | status | 服务状态，`ready` 表示就绪（未就绪时返回 503） |
 | mode | 运行模式：`standard` / `vllm` |
 | device | 运行设备：`cuda` / `cpu` |
-| model_size | ASR 模型大小：`0.6b` / `1.7b` |
-| align_enabled | 是否启用对齐模型（单词级时间戳） |
+| asr_provider | ASR 提供方：`qwen` / `cohere` |
+| model_size | 实际模型档位：Qwen `0.6b` / `1.7b`；Cohere `2b` / `nano` |
+| align_enabled | 是否启用词级时间戳（Qwen 对齐模型或 Cohere 原生能力） |
 | punc_enabled | 是否启用标点恢复 |
 | speaker_enabled | 是否启用说话人分离（`enable_speaker`） |
 | speaker_db_enabled | 声纹库是否可用（启用且 model_tag 一致） |
-| asr_backend | ASR 后端：`qwen_asr` / `openvino` |
+| asr_backend | ASR 后端：`qwen_asr` / `openvino` / `cohere_asr` / `vllm` |
 | vad_backend | VAD 后端：`pytorch` / `onnx` |
 | punc_backend | 标点后端：`pytorch` / `onnx` / `disabled` |
 | config_file | 本次生效的配置文件名（`null` = 未加载配置文件） |
