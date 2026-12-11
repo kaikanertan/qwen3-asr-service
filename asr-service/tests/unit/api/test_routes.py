@@ -38,6 +38,38 @@ def test_submit_ok(make_client):
     assert tm.submit.call_args.kwargs["language"] == "Chinese"
 
 
+def test_submit_cohere_language_uses_iso_code(make_client, monkeypatch):
+    monkeypatch.setattr("app.config.ASR_PROVIDER", "cohere")
+    tm = MagicMock()
+    tm.submit.return_value = "tid-cohere"
+    client = make_client(task_manager=tm)
+    resp = client.post(
+        "/v2/asr",
+        files={"file": ("a.wav", b"abcdef", "audio/wav")},
+        data={"language": "en-US"},
+    )
+    assert resp.status_code == 200
+    assert tm.submit.call_args.kwargs["language"] == "en"
+    assert "language_unsupported" not in tm.submit.call_args.kwargs["options"]
+
+
+def test_submit_cohere_unsupported_language_falls_back_with_warning_marker(
+        make_client, monkeypatch):
+    monkeypatch.setattr("app.config.ASR_PROVIDER", "cohere")
+    tm = MagicMock()
+    tm.submit.return_value = "tid-auto"
+    client = make_client(task_manager=tm)
+    resp = client.post(
+        "/v2/asr",
+        files={"file": ("a.wav", b"abcdef", "audio/wav")},
+        data={"language": "ru"},
+    )
+    assert resp.status_code == 200
+    kwargs = tm.submit.call_args.kwargs
+    assert kwargs["language"] is None
+    assert kwargs["options"]["language_unsupported"] is True
+
+
 def test_submit_with_options_passthrough(make_client):
     tm = MagicMock()
     tm.submit.return_value = "tid-1"

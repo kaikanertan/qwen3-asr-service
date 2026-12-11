@@ -53,6 +53,16 @@ MODEL_REPO_MAP = {
     },
 }
 
+# Cohere 官方权重仅使用 Hugging Face，不跟随全局 ModelScope 默认源。
+COHERE_MODEL_REPO_MAP = {
+    "2b": "CohereLabs/cohere-transcribe-2.0",
+    "nano": "CohereLabs/cohere-transcribe-2.0-nano",
+}
+COHERE_MODEL_LOCAL_MAP = {
+    "2b": os.path.join(ASR_MODEL_DIR, "cohere", "2b"),
+    "nano": os.path.join(ASR_MODEL_DIR, "cohere", "nano"),
+}
+
 # 仅 ModelScope 提供的模型（不受 MODEL_SOURCE 影响）
 MODELSCOPE_ONLY_REPO_MAP = {
     "vad": "iic/speech_fsmn_vad_zh-cn-16k-common-pytorch",

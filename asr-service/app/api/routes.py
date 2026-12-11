@@ -148,11 +148,16 @@ async def submit_asr(
     # 1+2. 校验扩展名 + 流式保存上传文件
     save_path, file_ext = await _save_upload(file)
 
-    # 3. 提交到任务队列
+    # 3. 提交到任务队列；语言提示按实际 ASR 提供方归一。
+    provider = getattr(cfg, "ASR_PROVIDER", "qwen")
+    normalized_language = to_engine_language(language, provider=provider)
+    if provider == "cohere" and language and normalized_language is None:
+        options["language_unsupported"] = True
+        logger.warning("Cohere 不支持语言提示 %r，任务将使用自动语言检测", language)
     try:
         task_id = _task_manager.submit(
             file_path=save_path,
-            language=to_engine_language(language),
+            language=normalized_language,
             wav_name=file.filename,
             identify_speakers=identify_speakers,
             options=options,

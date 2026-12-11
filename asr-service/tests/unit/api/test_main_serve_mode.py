@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 
 def _args(**over):
     base = dict(
-        serve_mode="standard", device="cpu", model_size=None, enable_align=True,
+        serve_mode="standard", device="cpu", asr_provider="qwen",
+        model_size=None, enable_align=True,
         enable_punc=False, model_source="modelscope", host=None, port=None,
         web=False, max_segment=5, asr_batch_size=4, api_key=None, max_queue_size=None,
     )
@@ -35,7 +36,7 @@ def isolated_create_app(tmp_path, monkeypatch):
     root = logging.getLogger()
     saved_handlers = root.handlers[:]
     saved_level = root.level
-    keys = ("MODEL_SOURCE", "MAX_SEGMENT_DURATION", "ASR_BATCH_SIZE", "HOST", "PORT", "API_KEY", "MAX_QUEUE_SIZE",
+    keys = ("MODEL_SOURCE", "ASR_PROVIDER", "MAX_SEGMENT_DURATION", "ASR_BATCH_SIZE", "HOST", "PORT", "API_KEY", "MAX_QUEUE_SIZE",
             "SERVE_MODE", "ENABLE_STREAM", "MAX_STREAM_SESSIONS", "STREAM_ASR_CONCURRENCY",
             "CONFIG_FILE", "ENABLE_SPEAKER", "SPEAKER_THRESHOLD", "SPEAKER_MAX",
             "SPEAKER_MIN_SEG_MS", "SPEAKER_MAX_WINDOWS",
@@ -144,6 +145,68 @@ def test_vllm_mode_web_mounts_demo(isolated_create_app, monkeypatch):
         assert cfg.ENABLE_WEB is True
     finally:
         cfg.ENABLE_WEB = saved_web
+
+
+def test_cohere_cpu_defaults_to_nano_with_native_word_timestamps(
+        isolated_create_app, monkeypatch):
+    import app.main as main
+
+    monkeypatch.setattr(main, "check_ffmpeg", lambda: None)
+    monkeypatch.setattr(
+        main, "detect_device",
+        lambda: {"type": "cpu", "vram_gb": None, "name": "cpu"})
+    monkeypatch.setattr(
+        main, "resolve_device", lambda req, device_info=None: "cpu")
+
+    class FakeVAD:
+        BACKEND = "pytorch"
+        def load(self): pass
+
+    class FakeCohere:
+        init_kwargs = None
+        def __init__(self, *args, **kwargs):
+            type(self).init_kwargs = kwargs
+        def load(self): pass
+        @property
+        def align_enabled(self): return True
+
+    class FakeTM:
+        def __init__(self, *args, **kwargs): pass
+        def set_processor(self, fn): pass
+        def start(self): pass
+        def shutdown(self): pass
+
+    monkeypatch.setattr(main, "VADEngine", FakeVAD)
+    monkeypatch.setattr(main, "TaskManager", FakeTM)
+    monkeypatch.setattr(
+        "app.engines.cohere_asr_engine.CohereASREngine", FakeCohere)
+
+    app = main.create_app(_args(asr_provider="cohere", device="cpu"))
+    client = TestClient(app)
+
+    assert FakeCohere.init_kwargs == {
+        "model_size": "nano", "device": "cpu", "enable_align": True,
+        "asr_batch_size": 4,
+    }
+    health = client.get("/v2/health").json()
+    assert health["asr_provider"] == "cohere"
+    assert health["model_size"] == "nano"
+    assert health["asr_backend"] == "cohere_asr"
+    assert health["align_enabled"] is True
+    capabilities = client.get("/v2/capabilities").json()
+    assert capabilities["asr_provider"] == "cohere"
+    assert capabilities["model_size"] == "nano"
+
+
+def test_cohere_vllm_fails_before_device_or_model_setup(
+        isolated_create_app, monkeypatch):
+    import app.main as main
+
+    detect = MagicMock()
+    monkeypatch.setattr(main, "detect_device", detect)
+    with pytest.raises(SystemExit, match="Cohere 仅支持 standard"):
+        main.create_app(_args(asr_provider="cohere", serve_mode="vllm"))
+    detect.assert_not_called()
 
 
 # ─── T09: 实时配置与启动参数 ───
