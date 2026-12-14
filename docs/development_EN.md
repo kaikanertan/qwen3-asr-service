@@ -41,10 +41,11 @@ venv/bin/python -m pip install -r requirements-test.txt   # tests
 |------|------|----------------|
 | `requirements.txt` | Runtime (torch/funasr/qwen_asr/fastapi/httpx …) | ✅ |
 | `requirements-cpu.txt` | CPU/OpenVINO variant | ✅ (per deployment) |
+| `requirements-cohere.txt` | Optional Cohere local Transformers runtime variant | ❌ separate optional env |
 | `requirements-test.txt` | Unit tests (pytest stack + httpx) | ❌ CI/dev only |
 | `scripts/e2e/requirements.txt` | E2E smoke isolated env (incl. official SDKs) | ❌ manual E2E only |
 
-Add **runtime** deps to `requirements.txt` (e.g. `httpx` for the compat DashScope download); test-only deps to `requirements-test.txt`.
+Add default Qwen **runtime** deps to `requirements.txt` (e.g. `httpx` for the compat DashScope download); test-only deps to `requirements-test.txt`. The exception is `requirements-cohere.txt`: install it after `requirements.txt` in a separate Python 3.12 `venv-cohere`. It pins the not-yet-released Transformers Git commit required by Cohere ASR v2 and is imported lazily. Do not merge it into `requirements.txt` or the default runtime image: isolation prevents upgrading Qwen's current dependency and contaminating default installations or the separate vLLM environment.
 
 ## 3. Running tests
 

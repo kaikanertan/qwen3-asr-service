@@ -1,6 +1,6 @@
 import pytest
 
-from app.utils.language import to_engine_language
+from app.utils.language import LanguageNormalization, normalize_language_hint, to_engine_language
 
 
 COHERE_LANGUAGES = (
@@ -28,7 +28,18 @@ def test_unsupported_cohere_language_hints_use_auto_detection(hint):
     assert to_engine_language(hint, provider="cohere") is None
 
 
+def test_normalization_result_distinguishes_fallback_from_missing_hint():
+    assert normalize_language_hint("ru", provider="cohere") == LanguageNormalization(
+        effective_hint=None, fallback=True)
+    assert normalize_language_hint("en-US", provider="cohere") == LanguageNormalization(
+        effective_hint="en", fallback=False)
+    assert normalize_language_hint(None, provider="cohere") == LanguageNormalization(
+        effective_hint=None, fallback=False)
+
+
 def test_qwen_language_normalization_is_unchanged():
     assert to_engine_language("zh-CN") == "Chinese"
     assert to_engine_language("English") == "English"
     assert to_engine_language("ru", provider="qwen") == "Russian"
+    assert normalize_language_hint("not-a-language", provider="qwen") == LanguageNormalization(
+        effective_hint=None, fallback=False)

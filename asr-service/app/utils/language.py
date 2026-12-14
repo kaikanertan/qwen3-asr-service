@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 # 上游 ISO-639-1 → Qwen3-ASR 规范名
 _ISO_TO_QWEN = {
     "zh": "Chinese", "en": "English", "yue": "Cantonese", "ar": "Arabic",
@@ -24,23 +26,41 @@ COHERE_LANGUAGES = frozenset({
 })
 
 
+@dataclass(frozen=True)
+class LanguageNormalization:
+    """归一后的有效语言提示，以及是否因 Cohere 不支持而降级。"""
+
+    effective_hint: str | None
+    fallback: bool
+
+
+def normalize_language_hint(
+        code: str | None, provider: str = "qwen") -> LanguageNormalization:
+    """归一语言提示，并显式标记 Cohere 的不支持提示降级。"""
+    effective_hint = None
+    if code is not None:
+        s = str(code).strip()
+        if s:
+            key = s.lower()
+            primary = key.replace("_", "-").split("-", 1)[0]
+            if provider == "cohere":
+                effective_hint = primary if primary in COHERE_LANGUAGES else None
+            elif key in _QWEN_CANONICAL:               # 已是规范名（Chinese/english…）
+                effective_hint = _QWEN_CANONICAL[key]
+            elif key in _ISO_TO_QWEN:                  # 纯 ISO 码（zh/en…）
+                effective_hint = _ISO_TO_QWEN[key]
+            else:
+                effective_hint = _ISO_TO_QWEN.get(primary)
+    return LanguageNormalization(
+        effective_hint=effective_hint,
+        fallback=provider == "cohere" and bool(code) and effective_hint is None,
+    )
+
+
 def to_engine_language(code: str | None, provider: str = "qwen") -> str | None:
     """按 ASR 提供方归一语言提示；空值或不受支持的提示返回 None（自动检测）。
 
     Qwen 保持既有规范名契约；Cohere 仅接受其 14 个 ISO 语言码，地区子标签
     统一归一到主语言码。None 不表示检测出的语言，只是未提供有效语言提示。
     """
-    if code is None:
-        return None
-    s = str(code).strip()
-    if not s:
-        return None
-    key = s.lower()
-    primary = key.replace("_", "-").split("-", 1)[0]
-    if provider == "cohere":
-        return primary if primary in COHERE_LANGUAGES else None
-    if key in _QWEN_CANONICAL:                          # 已是规范名（Chinese/english…）
-        return _QWEN_CANONICAL[key]
-    if key in _ISO_TO_QWEN:                             # 纯 ISO 码（zh/en…）
-        return _ISO_TO_QWEN[key]
-    return _ISO_TO_QWEN.get(primary)
+    return normalize_language_hint(code, provider=provider).effective_hint
