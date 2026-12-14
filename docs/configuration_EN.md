@@ -54,17 +54,28 @@ venv-cohere/bin/python -m app.main --no-config \
 ```
 
 - Select 2B explicitly with `--model-size 2b`; when no Cohere tier is specified, the service still
-  selects Nano and never switches tiers based on available VRAM.
+  selects Nano and never switches tiers based on available VRAM. Each service instance loads one tier
+  from one ASR provider; resident dual-model instances and request-level model switching are unsupported.
 - Nano uses `CohereLabs/cohere-transcribe-2.0-nano` and `models/asr/cohere/nano` by default;
   `2b` maps to `CohereLabs/cohere-transcribe-2.0` and `models/asr/cohere/2b`. The global
   ModelScope default never changes these repositories.
-- With `--model-source manual`, pre-position the corresponding repository contents; also
-  pre-position VAD and any other enabled models in their respective directories.
-- Transcription is fixed to `verbatim`. CUDA uses FP16 and CPU uses FP32; CPU is validated for
-  functional correctness only, with no real-time performance guarantee.
+- Outside `manual` mode, the first load automatically downloads weights from the corresponding official
+  Hugging Face repository into that directory; no Cohere cloud API key is needed. With
+  `--model-source manual`, pre-position the complete contents of the same repository in the corresponding
+  directory, and pre-position VAD and any other enabled models in their respective directories.
+- Transcription is fixed to `verbatim`; neither `clean` nor a `transcript_mode` setting is available.
+  CUDA uses FP16 and CPU uses FP32; CPU is validated for functional correctness only, with no real-time
+  performance guarantee.
 - Language hints support `ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh` and regional subtags.
   Invalid hints fall back to automatic detection, add `language` to native offline `warnings`,
-  and leave `result.language` null; no detected-language label is fabricated.
+  and leave `result.language` null; no detected-language label is fabricated. Automatic detection can be
+  less reliable for short utterances, so provide a supported hint when known; the service adds no
+  cross-utterance buffering for short speech.
+- Local Transformers inference does not inherit the Cohere cloud API's 25MB request limit. The service's
+  existing audio-size, duration, VAD-merge, and chunking limits still apply. Cohere supports only
+  standard sentence streaming (whole-sentence final-only), not native incremental streaming. The cloud
+  Audio Transcriptions API and Cohere's official vLLM deployment are out of scope for this phase.
+  `asr_provider=cohere` with `serve_mode=vllm` fails before weights are downloaded or a model is loaded.
 - `requirements-cohere.txt` pins Transformers commit
   `62de98cebec5c711df6a4286c052b12419661d11` (5.28.0.dev0), validated with real Nano and 2B
   smoke tests on both CUDA and CPU.
@@ -81,9 +92,14 @@ Both runs produced the non-empty model-card example transcript, 50 ordered word 
 | RTX 2080 Ti | FP16 | 2.737s | 0.776s | Peak reserved VRAM 1034MiB; peak process RSS 2541MiB |
 | CPU | FP32 | 2.039s | 2.040s | Peak process RSS 3518MiB |
 
+The complete reports are retained outside the repository at
+`/tmp/qwen3-asr-ticket2-smoke-cuda.json` and `/tmp/qwen3-asr-ticket2-smoke-cpu.json`.
+
 A separate real `POST /v2/asr` → four VAD chunks in two batches → task-polling run returned
 two sentences and 49 ordered word timestamps with correct chunk offsets, `language=en`, and
-no warnings.
+no warnings; its report is `/tmp/qwen3-asr-ticket2-native-api-smoke.json`. Another run with
+`language=ru` verified fallback to `language=null` and `warnings=["language"]`; its report is
+`/tmp/qwen3-asr-ticket2-auto-api-smoke.json`.
 
 On the same day, `scripts/smoke_cohere_ws.py` drove the real native ASGI WebSocket
 `WS /v2/asr/stream` on CPU/FP32. The 147 frames of the 29.3-second clip produced 12 non-empty

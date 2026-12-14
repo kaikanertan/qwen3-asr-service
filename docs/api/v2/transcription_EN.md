@@ -75,7 +75,9 @@ Response:
 
 A successful submission returns only the `task_id`; **the recognition result is retrieved by polling the task-management endpoints** — see [Task Management · Get Task Detail](tasks_EN.md#get-task-detail) for detail queries and the result structure (`segments` / `words` / speaker fields).
 
-**Limits**: max file size 1GB, audio duration 1s to 4 hours.
+**Limits**: max file size 1GB, audio duration 1s to 4 hours. Local Cohere Transformers inference does
+not inherit the Cohere cloud API's 25MB request limit; these limits and the service's existing VAD-merge
+and chunking rules still apply.
 
 | Status Code | Meaning |
 |-------------|---------|

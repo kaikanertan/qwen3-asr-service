@@ -70,6 +70,9 @@ Response: `{"output":{"task_status":"PENDING","task_id":"<id>"},"request_id":"<r
                   "words":[{"begin_time":0,"end_time":200,"text":"hi","punctuation":""}]}]}] }
 ```
 
+Cohere reuses the same offline submit, poll, and second-hop structures. Its `words[]` come from native
+model timestamps without loading Qwen ForcedAligner; Chinese/Japanese may use character/token granularity.
+
 **Example**:
 ```python
 import dashscope

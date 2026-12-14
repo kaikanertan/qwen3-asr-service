@@ -70,6 +70,9 @@ Cohere 的语言提示使用其支持的 14 个 ISO 码，地区子标签归一�
                   "words":[{"begin_time":0,"end_time":200,"text":"你","punctuation":""}]}]}] }
 ```
 
+Cohere 提供方复用同一离线提交、轮询与二跳结构；`words[]` 来自模型原生词级时间戳，不加载 Qwen
+ForcedAligner，中文/日文可能表现为字/token 粒度。
+
 **示例**：
 ```python
 import dashscope

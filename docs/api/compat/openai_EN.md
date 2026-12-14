@@ -46,7 +46,7 @@ Synchronous transcription: upload audio, **the response returns the result** (in
   > ⚠️ `tokens`/`avg_logprob`/`compression_ratio`/`no_speech_prob`/`seek` are **placeholders** (no corresponding data); do not treat them as real confidence.
 - `srt`/`vtt`: standard subtitle text (`text/plain`)
 
-Cohere supports `ar`/`de`/`el`/`en`/`es`/`fr`/`it`/`ja`/`ko`/`nl`/`pl`/`pt`/`vi`/`zh`; regional forms such as `en-US` and `zh_CN` normalize to their primary code. Unsupported or unrecognized hints fall back to automatic language detection and are recorded only in service logs, without additional protocol warning fields. `verbose_json.language` is the effective language hint; it is `null` during automatic detection rather than echoing invalid input or inventing a detected-language label.
+Cohere supports `ar`/`de`/`el`/`en`/`es`/`fr`/`it`/`ja`/`ko`/`nl`/`pl`/`pt`/`vi`/`zh`; regional forms such as `en-US` and `zh_CN` normalize to their primary code. Unsupported or unrecognized hints fall back to automatic language detection and are recorded only in service logs, without additional protocol warning fields. `verbose_json.language` is the effective language hint; it is `null` during automatic detection rather than echoing invalid input or inventing a detected-language label. When word granularity is requested, `words[]` contains Cohere's native model timestamps without loading Qwen ForcedAligner; Chinese/Japanese may use character/token granularity.
 
 **Example**:
 ```python
