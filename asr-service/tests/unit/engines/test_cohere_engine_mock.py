@@ -258,6 +258,20 @@ def test_transcribe_array_resamples_non_16khz_audio(mocker):
     processor.align_word_timestamps.assert_not_called()
 
 
+def test_transcribe_inference_failure_propagates_without_unloading_engine(mocker):
+    engine, processor, model = _loaded_engine(mocker)
+    processor.apply_transcription_request.return_value = FakeInputs()
+    model.generate.side_effect = RuntimeError("inference boom")
+
+    with pytest.raises(RuntimeError, match="inference boom"):
+        engine.transcribe("speech.wav", language="en")
+
+    processor.apply_transcription_request.assert_called_once_with(
+        "speech.wav", language="en", transcript_mode="verbatim")
+    model.generate.assert_called_once()
+    assert engine.is_loaded is True
+
+
 def test_unload_releases_loaded_engine(mocker):
     engine, _, _ = _loaded_engine(mocker)
     engine.unload()

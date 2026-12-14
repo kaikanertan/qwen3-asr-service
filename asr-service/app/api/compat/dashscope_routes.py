@@ -22,10 +22,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import app.config as cfg
 from app.api.compat.errors import DashScopeCompatError
 from app.api.compat.fetch import FetchError, _safe_remove, fetch_to_local
-from app.api.compat.mappers import (
-    result_to_dashscope_transcript, to_engine_language, v2status_to_dashscope)
+from app.api.compat.mappers import result_to_dashscope_transcript, v2status_to_dashscope
 from app.api.compat.schemas import DashScopeSubmitRequest
 from app.api.routes import api_key_matches
+from app.utils.language import normalize_language_hint
 
 logger = logging.getLogger(__name__)
 
@@ -166,8 +166,8 @@ async def create_transcription(body: DashScopeSubmitRequest, request: Request,
     params = body.parameters
     raw_language = params.language_hints[0] if params and params.language_hints else None
     provider = getattr(cfg, "ASR_PROVIDER", "qwen")
-    language = to_engine_language(raw_language, provider=provider)
-    if provider == "cohere" and raw_language and language is None:
+    language_result = normalize_language_hint(raw_language, provider=provider)
+    if language_result.fallback:
         logger.warning(
             "[compat/dashscope] Cohere 不支持语言提示 %r，使用自动语言检测", raw_language)
     options = {}
@@ -182,7 +182,7 @@ async def create_transcription(body: DashScopeSubmitRequest, request: Request,
     parent_id = uuid.uuid4().hex
     now = time.time()
     rec = ParentRec(parent_id, [SubTask(idx=i, file_url=u) for i, u in enumerate(file_urls)],
-                    language, options, created_at=now, last_access=now)
+                    language_result.effective_hint, options, created_at=now, last_access=now)
     with _registry_lock:
         _purge_expired_locked()
         _registry[parent_id] = rec

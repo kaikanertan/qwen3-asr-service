@@ -41,10 +41,11 @@ venv/bin/python -m pip install -r requirements-test.txt   # 测试
 |------|------|----------------|
 | `requirements.txt` | 运行期（torch/funasr/qwen_asr/fastapi/httpx 等） | ✅ |
 | `requirements-cpu.txt` | CPU/OpenVINO 变体 | ✅（按部署选） |
+| `requirements-cohere.txt` | 可选 Cohere 本地 Transformers 运行期变体 | ❌ 独立可选环境 |
 | `requirements-test.txt` | 单元测试（pytest 系 + httpx） | ❌ 仅 CI/开发 |
 | `scripts/e2e/requirements.txt` | 端到端冒烟独立环境（含官方 SDK） | ❌ 仅手动 E2E |
 
-新增**运行期**依赖加到 `requirements.txt`（如兼容层 DashScope 下载用的 `httpx`）；仅测试用的加到 `requirements-test.txt`。
+新增默认 Qwen **运行期**依赖加到 `requirements.txt`（如兼容层 DashScope 下载用的 `httpx`）；仅测试用的加到 `requirements-test.txt`。例外是 `requirements-cohere.txt`：它必须在 Python 3.12 的独立 `venv-cohere` 中、安装 `requirements.txt` 之后再安装。该文件锁定 Cohere ASR v2 所需且尚未发布的 Transformers Git 提交，并采用惰性导入；为避免升级 Qwen 当前依赖、污染默认安装或独立 vLLM 环境，不得并入 `requirements.txt` 或默认运行期镜像。
 
 ## 3. 运行测试
 

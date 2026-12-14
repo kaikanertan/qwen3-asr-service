@@ -12,7 +12,7 @@ from app.utils.validation import (
     coerce_num_in_range, MAX_SEGMENT_RANGE,
     SPK_ID_THRESHOLD_RANGE, SPK_ID_MARGIN_RANGE,
 )
-from app.utils.language import to_engine_language
+from app.utils.language import normalize_language_hint
 import app.config as cfg
 
 logger = logging.getLogger(__name__)
@@ -150,14 +150,14 @@ async def submit_asr(
 
     # 3. 提交到任务队列；语言提示按实际 ASR 提供方归一。
     provider = getattr(cfg, "ASR_PROVIDER", "qwen")
-    normalized_language = to_engine_language(language, provider=provider)
-    if provider == "cohere" and language and normalized_language is None:
+    language_result = normalize_language_hint(language, provider=provider)
+    if language_result.fallback:
         options["language_unsupported"] = True
         logger.warning("Cohere 不支持语言提示 %r，任务将使用自动语言检测", language)
     try:
         task_id = _task_manager.submit(
             file_path=save_path,
-            language=normalized_language,
+            language=language_result.effective_hint,
             wav_name=file.filename,
             identify_speakers=identify_speakers,
             options=options,

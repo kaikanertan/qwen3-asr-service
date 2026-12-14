@@ -3,8 +3,10 @@ import logging
 import threading
 from dataclasses import dataclass
 
+import numpy as np
+
 from app.config import COHERE_MODEL_LOCAL_MAP, COHERE_MODEL_REPO_MAP
-from app.utils.language import to_engine_language
+from app.utils.language import normalize_language_hint
 from app.utils.model_manager import ensure_model_hf
 
 logger = logging.getLogger(__name__)
@@ -63,7 +65,7 @@ class CohereASREngine:
         self._dtype = None
         self._infer_lock = threading.Lock()
 
-    def load(self):
+    def load(self) -> None:
         processor_cls, model_cls = _load_transformers()
         import torch
 
@@ -101,8 +103,9 @@ class CohereASREngine:
         self._require_loaded()
         import torch
 
-        normalized_language = to_engine_language(language, provider="cohere")
-        if language and normalized_language is None:
+        language_result = normalize_language_hint(language, provider="cohere")
+        normalized_language = language_result.effective_hint
+        if language_result.fallback:
             logger.warning("Cohere 不支持语言提示 %r，已降级为自动语言检测", language)
         with self._infer_lock:
             inputs = self._processor.apply_transcription_request(
@@ -164,9 +167,7 @@ class CohereASREngine:
         return self._transcribe(audio_paths, language)
 
     def transcribe_array(
-            self, audio, sr: int = 16000, language: str | None = None) -> list:
-        import numpy as np
-
+            self, audio: np.ndarray, sr: int = 16000, language: str | None = None) -> list:
         audio = np.asarray(audio)
         if audio.dtype == np.int16:
             audio = audio.astype(np.float32) / 32768.0
@@ -175,7 +176,7 @@ class CohereASREngine:
             audio = librosa.resample(audio, orig_sr=sr, target_sr=16000)
         return self._transcribe(audio, language)
 
-    def unload(self):
+    def unload(self) -> None:
         import torch
 
         self._model = None

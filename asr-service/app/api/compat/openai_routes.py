@@ -18,9 +18,9 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 import app.config as cfg
 from app.api.compat.errors import OpenAICompatError
-from app.api.compat.mappers import (
-    result_to_openai, result_to_openai_sse_events, to_engine_language)
+from app.api.compat.mappers import result_to_openai, result_to_openai_sse_events
 from app.api.routes import ALLOWED_EXTENSIONS, UPLOAD_CHUNK_SIZE, api_key_matches
+from app.utils.language import normalize_language_hint
 from app.config import MAX_AUDIO_FILE_SIZE, UPLOADS_DIR
 
 logger = logging.getLogger(__name__)
@@ -104,14 +104,14 @@ async def create_transcription(
 
     want_word_ts = "word" in (timestamp_granularities or [])
     provider = getattr(cfg, "ASR_PROVIDER", "qwen")
-    engine_language = to_engine_language(language, provider=provider)
-    if provider == "cohere" and language and engine_language is None:
+    language_result = normalize_language_hint(language, provider=provider)
+    if language_result.fallback:
         logger.warning(
             "[compat/openai] Cohere 不支持语言提示 %r，使用自动语言检测", language)
     path = await _save_upload(file)
     try:
         task_id = _task_manager.submit(
-            file_path=path, language=engine_language, wav_name=file.filename,
+            file_path=path, language=language_result.effective_hint, wav_name=file.filename,
             options={"with_words": want_word_ts})
     except queue.Full:
         os.remove(path)
@@ -139,7 +139,7 @@ async def create_transcription(
     rendered = result_to_openai(
         result, response_format=response_format,
         want_word_ts=want_word_ts,
-        language=engine_language if provider == "cohere" else language,
+        language=language_result.effective_hint if provider == "cohere" else language,
         language_is_effective=provider == "cohere")
     if isinstance(rendered, str):
         return PlainTextResponse(rendered)

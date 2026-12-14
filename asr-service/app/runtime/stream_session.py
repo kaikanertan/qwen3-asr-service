@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from app.utils.audio_resampler import pcm_bytes_to_array, resample_to_16k
-from app.utils.language import to_engine_language
+from app.utils.language import normalize_language_hint
 from app.utils.result_parser import extract_text, extract_words
 from app.engines.streaming_vad_engine import StreamingVADEngine
 from app.runtime.speaker_cluster import OnlineSpeakerClusterer
@@ -175,10 +175,11 @@ class StreamSession:
             raise ValueError(
                 f"audio_fs 必须在 [{_MIN_AUDIO_FS}, {_MAX_AUDIO_FS}] 范围内，收到 {audio_fs}")
         self.audio_fs = audio_fs
+        language_result = normalize_language_hint(
+            cfg_msg.get("language"), provider=cfg.ASR_PROVIDER)
         if cfg_msg.get("language") is not None:
             # 按提供方归一语言提示；未识别→None 交自动检测，避免非法 hint 击穿引擎。
-            self.language = to_engine_language(
-                cfg_msg.get("language"), provider=cfg.ASR_PROVIDER)
+            self.language = language_result.effective_hint
         self.wav_name = cfg_msg.get("wav_name", self.sid)
         self.vad_cache = self._svad.new_cache()
         self.seg_id = 0
@@ -207,7 +208,7 @@ class StreamSession:
         self._scene_smoother = (
             SceneSmoother(self._scene_enter_sec, self._scene_exit_sec)
             if self._scene_enable else None)
-        self._warnings = self._collect_ignored_params(cfg_msg)
+        self._warnings = self._collect_ignored_params(cfg_msg, language_result)
         logger.info(f"[stream] 会话配置 sid={self.sid[:8]} audio_fs={self.audio_fs} "
                     f"language={self.language} wav={self.wav_name} "
                     f"覆盖={'有' if self._warnings else '无'}忽略项")
@@ -271,12 +272,10 @@ class StreamSession:
             self._scene_singing_min = p["singing_min"]
             self._scene_singing_bias = p["singing_bias"]
 
-    def _collect_ignored_params(self, cfg_msg: dict) -> list[str]:
+    def _collect_ignored_params(self, cfg_msg: dict, language_result) -> list[str]:
         """合法但因服务端未启用对应功能而无法生效的参数（软提示，不报错）。"""
         ignored = []
-        raw_language = cfg_msg.get("language")
-        if (cfg.ASR_PROVIDER == "cohere" and raw_language
-                and to_engine_language(raw_language, provider="cohere") is None):
+        if language_result.fallback:
             ignored.append("language")
         spk_ok = self._speaker is not None
         svc_ok = self._speaker_service is not None

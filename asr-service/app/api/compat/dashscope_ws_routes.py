@@ -13,12 +13,9 @@ from uuid import uuid4
 from fastapi import APIRouter, WebSocket
 
 import app.config as cfg
-from app.api.compat.mappers import (
-    final_to_dashscope_result,
-    partial_to_dashscope_result,
-    to_engine_language,
-)
+from app.api.compat.mappers import final_to_dashscope_result, partial_to_dashscope_result
 from app.api.compat.ws_bridge import run_compat_ws
+from app.utils.language import normalize_language_hint
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +29,13 @@ def _map_run_task(obj: dict) -> dict:
     hints = params.get("language_hints")
     raw_language = hints[0] if hints else None
     provider = getattr(cfg, "ASR_PROVIDER", "qwen")
-    engine_lang = to_engine_language(raw_language, provider=provider)
-    if provider == "cohere" and raw_language and engine_lang is None:
+    language_result = normalize_language_hint(raw_language, provider=provider)
+    if language_result.fallback:
         logger.warning(
             "[compat-ws/dashscope] Cohere 不支持语言提示 %r，使用自动语言检测",
             raw_language)
-    if engine_lang is not None:
-        cfg_msg["language"] = engine_lang
+    if language_result.effective_hint is not None:
+        cfg_msg["language"] = language_result.effective_hint
     return cfg_msg
 
 
