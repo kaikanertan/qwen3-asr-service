@@ -66,8 +66,8 @@ venv-cohere/bin/python -m app.main --no-config \
   Invalid hints fall back to automatic detection, add `language` to native offline `warnings`,
   and leave `result.language` null; no detected-language label is fabricated.
 - `requirements-cohere.txt` pins Transformers commit
-  `62de98cebec5c711df6a4286c052b12419661d11` (5.28.0.dev0), validated with real Nano/CUDA,
-  Nano/CPU, and 2B/CPU smoke tests.
+  `62de98cebec5c711df6a4286c052b12419661d11` (5.28.0.dev0), validated with real Nano and 2B
+  smoke tests on both CUDA and CPU.
 
 #### Nano real-smoke evidence
 
@@ -103,6 +103,14 @@ seconds and two-item batch inference took 9.911 seconds. The single result and b
 were non-empty and each contained 50 ordered native word timestamps ending at 27.25 seconds.
 Peak process RSS was 13473MiB and the engine unloaded successfully. The full report is outside the
 repository at `/tmp/qwen3-asr-ticket4-smoke-cpu.json`.
+
+On the same RTX 2080 Ti, 2B/CUDA loaded the official weights in FP16 in 3.159 seconds. Single
+inference took 0.838 seconds and two-item batch inference took 0.714 seconds. The single result and
+both batch results were non-empty and each contained 50 ordered, in-range native word timestamps
+ending at 27.25 seconds. Allocated/reserved VRAM was 4137/4400MiB after load and peaked at
+4333/4696MiB; peak process RSS was 9014MiB. The run completed without OOM and unloaded normally;
+after process exit, host VRAM use returned to its pre-run 135MiB. The full report is outside the
+repository at `/tmp/qwen3-asr-ticket4-smoke-cuda.json`.
 
 A real native `POST /v2/asr` run split the 29.3-second input into four VAD chunks in two ASR batches
 and returned two sentences and 50 ordered word timestamps with correct chunk offsets. The unsupported

@@ -61,7 +61,7 @@ venv-cohere/bin/python -m app.main --no-config \
 - 语言提示支持 `ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh` 及地区子标签；无效提示降级为自动检测，
   原生离线结果通过 `warnings: ["language"]` 提示，且 `language` 保持 `null`，不会伪造检测标签。
 - `requirements-cohere.txt` 锁定 Transformers 提交
-  `62de98cebec5c711df6a4286c052b12419661d11`（5.28.0.dev0），经 Nano/CUDA、Nano/CPU 与 2B/CPU 真实验证。
+  `62de98cebec5c711df6a4286c052b12419661d11`（5.28.0.dev0），经 Nano 与 2B 的 CUDA/CPU 真实验证。
 
 #### Nano 真实 smoke 记录
 
@@ -90,6 +90,13 @@ venv-cohere/bin/python -m app.main --no-config \
 `CohereLabs/cohere-transcribe-2.0`：装载 2.452s，单条推理 5.935s，双输入批量推理 9.911s；
 单条与两个批量结果均为非空文本，各含 50 个有序词级时间戳，末词结束于 27.25 秒，进程峰值
 RSS 13473MiB，正常卸载。完整输出位于仓库外 `/tmp/qwen3-asr-ticket4-smoke-cpu.json`。
+
+同一 RTX 2080 Ti 上的 2B/CUDA 使用 FP16 成功装载官方权重，装载 3.159s，单条推理
+0.838s，双输入批量推理 0.714s。单条与两个批量结果均非空，各含 50 个有序且范围正确的
+原生词级时间戳，末词结束于 27.25 秒；装载后 allocated/reserved 显存为 4137/4400MiB，
+峰值 allocated/reserved 显存为 4333/4696MiB，进程峰值 RSS 9014MiB。全程无 OOM，
+引擎正常卸载，进程退出后主机显存占用恢复到运行前的 135MiB。完整输出位于仓库外
+`/tmp/qwen3-asr-ticket4-smoke-cuda.json`。
 
 真实原生 `POST /v2/asr` 将 29.3 秒音频切成 4 个 VAD chunk、分 2 批识别，返回 2 个语句和
 50 个有序且块偏移正确的词级时间戳；`language=ru` 按约定降级为自动检测，返回
