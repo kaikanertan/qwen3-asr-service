@@ -4,6 +4,7 @@ DashScope 下载+入队走 BackgroundTasks，TestClient 会在响应后执行并
 即可轮询。覆盖：提交校验、全链路提交→轮询→二跳、多 file_urls、下载失败/队列满隔离、
 GET/POST 轮询、external base url / X-Forwarded、缺 async header、超量、鉴权、未知 task。
 """
+import logging
 import queue
 
 import pytest
@@ -55,8 +56,9 @@ def ds_client(monkeypatch):
     from app.api.compat import dashscope_routes
     from app.api.compat.errors import register_compat_exception_handlers
 
-    def _make(task_manager=None, api_key="", fetch=_ok_fetch):
+    def _make(task_manager=None, api_key="", fetch=_ok_fetch, provider="qwen"):
         monkeypatch.setattr(cfg, "API_KEY", api_key)
+        monkeypatch.setattr(cfg, "ASR_PROVIDER", provider)
         monkeypatch.setattr(dashscope_routes, "fetch_to_local", fetch)
         dashscope_routes._registry.clear()
         dashscope_routes.init_dashscope_routes(task_manager=task_manager)
@@ -209,6 +211,34 @@ def test_diarization_and_speaker_count_handling(ds_client):
     opts = tm.submitted[0]["options"]
     assert opts == {"diarize": True}          # speaker_count 被忽略，不进 options
     assert tm.submitted[0]["language"] == "English"   # ISO 码 en 归一为 Qwen 规范名
+
+
+@pytest.mark.parametrize("hint,effective", [("en-US", "en"), ("zh_CN", "zh")])
+def test_cohere_language_normalization(ds_client, hint, effective):
+    tm = FakeTM()
+    client = ds_client(task_manager=tm, provider="cohere")
+    response = _submit(client, ["http://x/a.wav"], params={"language_hints": [hint]})
+    assert response.status_code == 200
+    assert tm.submitted[0]["language"] == effective
+
+
+def test_cohere_unsupported_language_logs_once_per_parent(ds_client, caplog):
+    tm = FakeTM()
+    client = ds_client(task_manager=tm, provider="cohere")
+    caplog.set_level(logging.WARNING, logger="app.api.compat.dashscope_routes")
+
+    response = _submit(
+        client, ["http://x/a.wav", "http://x/b.wav"],
+        params={"language_hints": ["ru"]})
+
+    assert response.status_code == 200
+    assert set(response.json()["output"]) == {"task_id", "task_status"}
+    assert [item["language"] for item in tm.submitted] == [None, None]
+    assert all(item["options"] == {} for item in tm.submitted)
+    messages = [r.getMessage() for r in caplog.records
+                if r.name == "app.api.compat.dashscope_routes"]
+    assert len(messages) == 1
+    assert "ru" in messages[0] and "自动语言检测" in messages[0]
 
 
 # ─── external base url / forwarded ───

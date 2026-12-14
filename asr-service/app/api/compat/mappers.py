@@ -64,10 +64,13 @@ def _verbose_segment(idx: int, seg: dict) -> dict:
 
 
 def result_to_openai(result: dict, *, response_format: str,
-                     want_word_ts: bool, language: str | None):
+                     want_word_ts: bool, language: str | None,
+                     language_is_effective: bool = False):
     """pipeline result → OpenAI 响应。
 
     json/verbose_json → dict；text/srt/vtt → str（调用方用 PlainTextResponse 包装）。
+    language_is_effective=True 时 language 是服务端实际采用的提示，None 必须保持
+    为自动检测，不能再回退到 result.language；默认保留 Qwen 的原始请求优先语义。
     """
     segments = result.get("segments") or []
     full_text = result.get("full_text", "")
@@ -82,9 +85,11 @@ def result_to_openai(result: dict, *, response_format: str,
         return result_to_vtt(segments)
 
     # verbose_json
+    response_language = (language if language_is_effective
+                         else language or result.get("language"))
     out = {
         "task": "transcribe",
-        "language": language or result.get("language"),
+        "language": response_language,
         "duration": _duration(segments),
         "text": full_text,
         "segments": [_verbose_segment(i, seg) for i, seg in enumerate(segments)],

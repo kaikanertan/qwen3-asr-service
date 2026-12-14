@@ -31,11 +31,13 @@ Drop-in shim for clients already built against the **Alibaba Cloud DashScope (Pa
 | Param | Supported | Mapping |
 |------|------|------|
 | `input.file_urls[]` | ✅ | Server-side download (SSRF-guarded); one subtask per URL; ≤16 per request |
-| `parameters.language_hints[0]` | ✅ | → recognition language |
+| `parameters.language_hints[0]` | ✅ | → language hint, normalized for the actual Qwen/Cohere provider |
 | `parameters.diarization_enabled` | ✅ | → speaker diarization |
 | `parameters.speaker_count` | ❌ ignored | Max speakers is a service-level setting (`--speaker-max`), not per-request |
 | `parameters.channel_id` | ❌ | Mono, fixed channel 0 |
 | `disfluency_removal_enabled` / `special_word_filter` / `timestamp_alignment_enabled` | ❌ ignored | No corresponding capability |
+
+Cohere language hints use its 14 supported ISO codes, with regional subtags normalized to the primary code. Unsupported or unrecognized hints fall back to automatic language detection and are recorded only in service logs. Submit, poll, and second-hop responses gain no language or warning fields and never return a fabricated detected language.
 
 > ⚠️ `file_urls` must be **reachable** by this service; private/loopback addresses are blocked by default (SSRF guard), overridable with `--compat-fetch-allow-private` (trusted intranet only).
 
@@ -95,7 +97,7 @@ Paraformer realtime (standard mode needs `--enable-stream`; under vLLM mode `--s
 5. Client → `finish-task` → Server → `task-finished`
 6. The same connection can issue another `run-task` (connection reuse)
 
-> **Capabilities & limits**: depends on the serving mode — **standard** (VAD-offline) emits only whole sentences `result-generated` (`sentence_end:true`), no intermediate results (`sentence_end:false`); **vLLM** (`--serve-mode vllm`, native streaming) streams intermediate `result-generated` within a sentence (`sentence_end:false`, cumulative text, `begin_time`/`end_time`=null, no `words`), then a final `sentence_end:true`. DashScope's intermediate-result semantics are inherently cumulative and align naturally with vLLM partials — forwarded cleanly (not best-effort).
+> **Capabilities & limits**: depends on the serving mode — **standard** (VAD-offline) emits only whole sentences `result-generated` (`sentence_end:true`), no intermediate results (`sentence_end:false`); **vLLM** (`--serve-mode vllm`, native streaming) streams intermediate `result-generated` within a sentence (`sentence_end:false`, cumulative text, `begin_time`/`end_time`=null, no `words`), then a final `sentence_end:true`. Cohere supports only standard mode and is therefore always final-only. DashScope's intermediate-result semantics are inherently cumulative and align naturally with vLLM partials — forwarded cleanly (not best-effort).
 
 ---
 

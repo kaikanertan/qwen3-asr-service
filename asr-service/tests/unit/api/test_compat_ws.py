@@ -5,6 +5,7 @@ append(base64)→commit→completed；DashScope run-task→帧→finish-task→r
 task-finished + 连接复用；鉴权 1008、容量 1013、invalid_config。
 """
 import base64
+import logging
 
 import pytest
 
@@ -60,6 +61,7 @@ class FakeBackend:
         self._capacity = capacity
         self._active = 0
         self.released = 0
+        self.sessions = []
 
     async def acquire(self):
         if self._active >= self._capacity:
@@ -68,7 +70,9 @@ class FakeBackend:
         return True
 
     def create_session(self, sid):
-        return self._factory()
+        session = self._factory()
+        self.sessions.append(session)
+        return session
 
     def release(self, session):
         self._active = max(0, self._active - 1)
@@ -80,8 +84,9 @@ def ws_app(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    def _make(backend, api_key=""):
+    def _make(backend, api_key="", provider="qwen"):
         monkeypatch.setattr(cfg, "API_KEY", api_key)
+        monkeypatch.setattr(cfg, "ASR_PROVIDER", provider)
         ws_bridge.init_compat_ws(backend)
         app = FastAPI()
         app.include_router(build_openai_ws_router())
@@ -118,6 +123,45 @@ def test_openai_full_flow(ws_app):
         assert ev["item_id"] == "item_0"
         assert "delta" not in ev["type"]   # Stage A 不发逐字增量
     assert backend.released == 1
+
+
+def test_openai_cohere_language_normalization_and_final_only(ws_app):
+    backend = FakeBackend()
+    client = ws_app(backend, provider="cohere")
+    with client.websocket_connect(OPENAI_WS) as ws:
+        assert ws.receive_json()["type"] == "session.created"
+        ws.send_json({"type": "session.update", "session": {"audio": {"input": {
+            "format": {"rate": 16000}, "transcription": {"language": "en-US"}}}}})
+        assert ws.receive_json()["type"] == "session.updated"
+        assert backend.sessions[0].configured == [{"audio_fs": 16000, "language": "en"}]
+
+        ws.send_json({"type": "input_audio_buffer.commit"})
+        event = ws.receive_json()
+        assert event["type"] == "conversation.item.input_audio_transcription.completed"
+        assert event["transcript"] == "你好世界"
+
+
+def test_openai_cohere_unsupported_language_is_log_only(ws_app, caplog):
+    backend = FakeBackend()
+    client = ws_app(backend, provider="cohere")
+    caplog.set_level(logging.WARNING, logger="app.api.compat.openai_ws_routes")
+    with client.websocket_connect(OPENAI_WS) as ws:
+        ws.receive_json()
+        ws.send_json({"type": "session.update", "session": {
+            "input_audio_transcription": {"language": "ru"}}})
+        updated = ws.receive_json()
+        assert updated["type"] == "session.updated"
+        assert set(updated) == {"type", "session"}
+        assert backend.sessions[0].configured == [{"audio_fs": 24000}]
+
+        ws.send_json({"type": "input_audio_buffer.commit"})
+        assert ws.receive_json()["type"] == (
+            "conversation.item.input_audio_transcription.completed")
+
+    messages = [r.getMessage() for r in caplog.records
+                if r.name == "app.api.compat.openai_ws_routes"]
+    assert len(messages) == 1
+    assert "ru" in messages[0] and "自动语言检测" in messages[0]
 
 
 def test_openai_session_update_no_rate_echoes_default(ws_app):
@@ -186,6 +230,55 @@ def test_dashscope_full_flow(ws_app):
 
         finished = ws.receive_json()
         assert finished["header"]["event"] == "task-finished"
+
+
+def test_dashscope_cohere_language_normalization_and_final_only(ws_app):
+    backend = FakeBackend()
+    client = ws_app(backend, provider="cohere")
+    with client.websocket_connect(DASHSCOPE_WS) as ws:
+        ws.send_json({
+            "header": {"action": "run-task", "task_id": "cohere-task"},
+            "payload": {"parameters": {
+                "sample_rate": 16000, "language_hints": ["zh_CN"]}}})
+        assert ws.receive_json()["header"]["event"] == "task-started"
+        assert backend.sessions[0].configured == [
+            {"audio_fs": 16000, "language": "zh"}]
+
+        ws.send_json({"header": {"action": "finish-task", "task_id": "cohere-task"}})
+        result = ws.receive_json()
+        sentence = result["payload"]["output"]["sentence"]
+        assert result["header"]["event"] == "result-generated"
+        assert sentence["sentence_end"] is True
+        assert sentence["text"] == "你好世界"
+        assert ws.receive_json()["header"]["event"] == "task-finished"
+
+
+def test_dashscope_cohere_unsupported_language_is_log_only(ws_app, caplog):
+    backend = FakeBackend()
+    client = ws_app(backend, provider="cohere")
+    caplog.set_level(logging.WARNING, logger="app.api.compat.dashscope_ws_routes")
+    with client.websocket_connect(DASHSCOPE_WS) as ws:
+        ws.send_json({
+            "header": {"action": "run-task", "task_id": "cohere-auto"},
+            "payload": {"parameters": {
+                "sample_rate": 16000, "language_hints": ["ru"]}}})
+        started = ws.receive_json()
+        assert started == {
+            "header": {"task_id": "cohere-auto", "event": "task-started",
+                       "attributes": {}},
+            "payload": {},
+        }
+        assert backend.sessions[0].configured == [{"audio_fs": 16000}]
+
+        ws.send_json({"header": {"action": "finish-task", "task_id": "cohere-auto"}})
+        result = ws.receive_json()
+        assert result["payload"]["output"]["sentence"]["sentence_end"] is True
+        assert ws.receive_json()["header"]["event"] == "task-finished"
+
+    messages = [r.getMessage() for r in caplog.records
+                if r.name == "app.api.compat.dashscope_ws_routes"]
+    assert len(messages) == 1
+    assert "ru" in messages[0] and "自动语言检测" in messages[0]
 
 
 def test_dashscope_connection_reuse(ws_app):
