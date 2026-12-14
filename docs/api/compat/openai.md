@@ -46,7 +46,7 @@ POST /audio/transcriptions
   > ⚠️ `tokens`/`avg_logprob`/`compression_ratio`/`no_speech_prob`/`seek` 为**占位值**（本服务无对应数据），勿当真实置信度使用。
 - `srt`/`vtt`：标准字幕文本（`text/plain`）
 
-Cohere 支持 `ar`/`de`/`el`/`en`/`es`/`fr`/`it`/`ja`/`ko`/`nl`/`pl`/`pt`/`vi`/`zh`，`en-US`、`zh_CN` 等地区形式归一为主语言码。不支持或无法识别的提示降级为自动语言检测，仅写服务日志，不增加协议警告字段。`verbose_json.language` 返回实际采用的语言提示；自动检测时为 `null`，不回传无效输入或伪造检测标签。
+Cohere 支持 `ar`/`de`/`el`/`en`/`es`/`fr`/`it`/`ja`/`ko`/`nl`/`pl`/`pt`/`vi`/`zh`，`en-US`、`zh_CN` 等地区形式归一为主语言码。不支持或无法识别的提示降级为自动语言检测，仅写服务日志，不增加协议警告字段。`verbose_json.language` 返回实际采用的语言提示；自动检测时为 `null`，不回传无效输入或伪造检测标签。请求 `word` 时间粒度时，`words[]` 使用 Cohere 模型原生词级时间戳，不加载 Qwen ForcedAligner；中文/日文可能表现为字/token 粒度。
 
 **示例**：
 ```python

@@ -57,6 +57,28 @@ cd asr-service
 bash setup.sh
 ```
 
+### 可选：安装 Cohere Transcribe 2
+
+默认 Qwen 安装不引入 Cohere 依赖。Cohere 需要独立可选环境；`requirements-cohere.txt` 将
+Transformers 锁定到已经过 Nano/2B、CUDA/CPU 真实验证的 Git 提交
+`62de98cebec5c711df6a4286c052b12419661d11`，不要用已发布版本替代：
+
+```bash
+cd asr-service
+python3.12 -m venv venv-cohere
+venv-cohere/bin/python -m pip install -r requirements.txt
+venv-cohere/bin/python -m pip install -r requirements-cohere.txt
+```
+
+- **自动权重（默认）**：非 `manual` 模式首次装载会从官方 Hugging Face 仓库下载 Nano 或 2B；
+  即使全局默认源是 ModelScope，Cohere 仍使用 `CohereLabs/cohere-transcribe-2.0-nano` 或
+  `CohereLabs/cohere-transcribe-2.0`，无需 Cohere 云端 API Key。
+- **手动权重**：用 `hf download <上述仓库> --local-dir models/asr/cohere/<nano|2b>` 预放完整仓库
+  内容，再以 `--model-source manual` 启动；VAD 和其他已启用模型也须按各自目录预放。
+
+Nano 为默认档位，2B 须显式传 `--model-size 2b`。完整启动示例、单实例限制、CUDA/CPU 与
+vLLM 约束见[配置文档 · Cohere Transcribe 2](configuration.md#cohere-transcribe-2本地-transformers)。
+
 ### 2. 启动服务
 
 ```bash

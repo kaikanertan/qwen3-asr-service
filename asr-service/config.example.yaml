@@ -13,6 +13,20 @@ enable_align: false         # Qwen 词级时间戳对齐模型；Cohere 使用�
 use_punc: false             # 标点恢复
 model_source: modelscope    # modelscope | huggingface | manual（Cohere 权重始终来自官方 Hugging Face 仓库）
 
+# Cohere Nano 本地 Transformers 示例：先安装 requirements-cohere.txt，再将上方对应项改为：
+# serve_mode: standard
+# asr_provider: cohere
+# model_size: nano           # 省略 model_size 时 Cohere 也默认 Nano
+# device: cuda               # 或 cpu；CPU 仅保证功能正确，不承诺实时性能
+# model_source: huggingface  # 自动下载官方权重；manual 时预放 models/asr/cohere/nano
+
+# Cohere 2B 本地 Transformers 示例（其余同 Nano）：
+# serve_mode: standard
+# asr_provider: cohere
+# model_size: 2b
+# device: cuda               # 或 cpu
+# model_source: huggingface  # 自动下载官方权重；manual 时预放 models/asr/cohere/2b
+
 host: 127.0.0.1
 port: 8765
 web: true                   # /web-ui 演示页

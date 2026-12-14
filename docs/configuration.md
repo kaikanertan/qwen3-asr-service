@@ -53,13 +53,22 @@ venv-cohere/bin/python -m app.main --no-config \
 ```
 
 - 显式选择 2B 时使用 `--model-size 2b`；Cohere 未指定档位时仍固定为 Nano，不会按显存自动改档。
+  每个服务实例只加载一个 ASR 提供方的一个模型档位，不支持同实例双模型常驻或请求级切换。
 - Nano 官方仓库为 `CohereLabs/cohere-transcribe-2.0-nano`，默认目录为
   `models/asr/cohere/nano`；`2b` 对应 `CohereLabs/cohere-transcribe-2.0` 与
   `models/asr/cohere/2b`。全局 ModelScope 默认源不会改变这些仓库。
-- `--model-source manual` 时须预先放置相同仓库内容；VAD 等其余已启用模型也须按各自目录预放。
-- 转写固定为 `verbatim`。CUDA 使用 FP16，CPU 使用 FP32；CPU 仅保证功能正确，不承诺实时性能。
+- 非 `manual` 模式首次装载会从对应官方 Hugging Face 仓库自动下载权重到上述目录，无需
+  Cohere 云端 API Key。`--model-source manual` 时须预先把同一仓库的完整内容放入对应目录；
+  VAD 等其余已启用模型也须按各自目录预放。
+- 转写固定为 `verbatim`，不提供 `clean` 或 `transcript_mode` 配置。CUDA 使用 FP16，CPU 使用
+  FP32；CPU 仅保证功能正确，不承诺实时性能。
 - 语言提示支持 `ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh` 及地区子标签；无效提示降级为自动检测，
   原生离线结果通过 `warnings: ["language"]` 提示，且 `language` 保持 `null`，不会伪造检测标签。
+  短句自动检测可能不稳定，已知语言时建议显式提供受支持的语言提示；服务不会为短句增加跨句缓冲。
+- 本地 Transformers 路径不继承 Cohere 云端 API 的 25MB 请求限制，仍遵守本服务现有的音频
+  大小、时长、VAD 合并与切块限制。Cohere 仅支持 standard 分句流式（整句 final-only），不支持
+  原生增量流式；云端 Audio Transcriptions API、Cohere 官方 vLLM 部署均为本期非目标。
+  `asr_provider=cohere` 与 `serve_mode=vllm` 会在下载权重或加载模型前拒绝启动。
 - `requirements-cohere.txt` 锁定 Transformers 提交
   `62de98cebec5c711df6a4286c052b12419661d11`（5.28.0.dev0），经 Nano 与 2B 的 CUDA/CPU 真实验证。
 
@@ -74,8 +83,13 @@ venv-cohere/bin/python -m app.main --no-config \
 | RTX 2080 Ti | FP16 | 2.737s | 0.776s | 峰值 reserved 显存 1034MiB；进程峰值 RSS 2541MiB |
 | CPU | FP32 | 2.039s | 2.040s | 进程峰值 RSS 3518MiB |
 
+两组完整输出分别位于仓库外 `/tmp/qwen3-asr-ticket2-smoke-cuda.json` 与
+`/tmp/qwen3-asr-ticket2-smoke-cpu.json`。
+
 另经真实 `POST /v2/asr` → VAD 4 chunk（两批）→ 任务轮询验证：返回 2 个语句、49 个有序词级
-时间戳，跨块偏移正确，`language=en`，无 warnings。
+时间戳，跨块偏移正确，`language=en`，无 warnings，输出位于
+`/tmp/qwen3-asr-ticket2-native-api-smoke.json`。另一轮以 `language=ru` 验证降级，返回
+`language=null` 与 `warnings=["language"]`，输出位于 `/tmp/qwen3-asr-ticket2-auto-api-smoke.json`。
 
 同日使用 `scripts/smoke_cohere_ws.py` 在 CPU/FP32 上驱动真实原生 ASGI WebSocket
 `WS /v2/asr/stream`：29.3 秒语音的 147 帧产生 12 个非空 `final`、49 个有序词级时间戳，

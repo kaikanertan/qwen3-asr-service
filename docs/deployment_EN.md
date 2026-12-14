@@ -57,6 +57,32 @@ cd asr-service
 bash setup.sh
 ```
 
+### Optional: install Cohere Transcribe 2
+
+The default Qwen installation does not include Cohere dependencies. Cohere uses a separate optional
+environment; `requirements-cohere.txt` pins Transformers to Git commit
+`62de98cebec5c711df6a4286c052b12419661d11`, validated with real Nano/2B models on CUDA/CPU.
+Do not substitute a released Transformers version:
+
+```bash
+cd asr-service
+python3.12 -m venv venv-cohere
+venv-cohere/bin/python -m pip install -r requirements.txt
+venv-cohere/bin/python -m pip install -r requirements-cohere.txt
+```
+
+- **Automatic weights (default)**: outside `manual` mode, the first load downloads Nano or 2B from its
+  official Hugging Face repository. Cohere always uses `CohereLabs/cohere-transcribe-2.0-nano` or
+  `CohereLabs/cohere-transcribe-2.0`, even when the global default source is ModelScope; no Cohere
+  cloud API key is required.
+- **Manual weights**: run `hf download <repository-above> --local-dir models/asr/cohere/<nano|2b>`
+  to pre-position the complete repository, then start with `--model-source manual`. Also pre-position
+  VAD and every other enabled model in their respective directories.
+
+Nano is the default tier; select 2B explicitly with `--model-size 2b`. For complete startup examples,
+single-instance limits, and CUDA/CPU/vLLM constraints, see
+[Configuration · Cohere Transcribe 2](configuration_EN.md#cohere-transcribe-2-local-transformers).
+
 ### 2. Start the Service
 
 ```bash
